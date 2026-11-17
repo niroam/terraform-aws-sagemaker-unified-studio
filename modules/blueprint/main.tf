@@ -18,9 +18,11 @@ data "aws_datazone_domain" "main" {
   id    = var.domain_id
 }
 
-# Resolve blueprint ID from name (skipped when pre-resolved ID is provided)
+# Resolve blueprint ID from name (skipped when skip_blueprint_lookup = true).
+# A plain bool drives the count because environment_blueprint_id is often only
+# known after apply (it comes from a lookup against a domain created in the same run).
 data "aws_datazone_environment_blueprint" "this" {
-  count     = var.environment_blueprint_id == null ? 1 : 0
+  count     = var.skip_blueprint_lookup ? 0 : 1
   domain_id = var.domain_id
   name      = var.blueprint_name
   managed   = true
@@ -59,7 +61,7 @@ locals {
   domain_account_id = var.domain_account_id != null ? var.domain_account_id : local.account_id
 
   # Resolved blueprint ID: pre-provided or looked up via data source
-  blueprint_id = var.environment_blueprint_id != null ? var.environment_blueprint_id : data.aws_datazone_environment_blueprint.this[0].id
+  blueprint_id = var.skip_blueprint_lookup ? var.environment_blueprint_id : data.aws_datazone_environment_blueprint.this[0].id
 
   enabled_regions = length(var.regional_parameters) > 0 ? keys(var.regional_parameters) : [local.region]
 
@@ -160,6 +162,13 @@ resource "aws_datazone_environment_blueprint_configuration" "this" {
   enabled_regions          = local.enabled_regions
   regional_parameters      = local.regional_parameters
   global_parameters        = var.global_parameters
+
+  lifecycle {
+    precondition {
+      condition     = !var.skip_blueprint_lookup || var.environment_blueprint_id != null
+      error_message = "environment_blueprint_id must be set when skip_blueprint_lookup = true."
+    }
+  }
 
   depends_on = [
     terraform_data.subnet_vpc_validation,

@@ -176,6 +176,12 @@ data "aws_datazone_environment_blueprint" "account_b_tooling" {
 # Phase 1: Domain + Tooling in Account A (always deployed)
 #####################################################################################
 
+locals {
+  # Domain ID without the "dzd-" / "dzd_" prefix. Added to per-account bucket
+  # names so several domains can share the same child accounts.
+  domain_suffix = replace(module.domain.domain_id, "/^dzd[-_]/", "")
+}
+
 module "domain" {
   source = "../.."
   providers = {
@@ -206,7 +212,7 @@ module "domain" {
 resource "aws_s3_bucket" "account_b" {
   provider = aws.account_b
   count    = var.enable_account_b ? 1 : 0
-  bucket   = "sagemaker-studio-${var.account_b_id}-${var.aws_region}"
+  bucket   = "sagemaker-studio-${var.account_b_id}-${var.aws_region}-${local.domain_suffix}"
 
   tags = merge(var.tags, {
     Purpose = "SageMaker Unified Studio Domain Storage"
@@ -296,6 +302,7 @@ module "tooling_blueprint_account_b" {
   domain_account_id = var.account_a_id
   blueprint_name    = "Tooling"
 
+  skip_blueprint_lookup    = true
   environment_blueprint_id = data.aws_datazone_environment_blueprint.account_b_tooling["tooling"].id
 
   regional_parameters = local.account_b_regional_params
@@ -325,6 +332,7 @@ module "blueprints_account_b" {
   blueprint_name    = each.value.blueprint_name
 
   # Pre-resolved from Account A — avoids cross-account ListEnvironmentBlueprints call
+  skip_blueprint_lookup    = true
   environment_blueprint_id = data.aws_datazone_environment_blueprint.account_b[each.key].id
 
   regional_parameters = local.account_b_regional_params
@@ -396,7 +404,7 @@ module "cross_account_c" {
 resource "aws_s3_bucket" "account_c" {
   provider = aws.account_c
   count    = var.enable_account_c ? 1 : 0
-  bucket   = "sagemaker-studio-${var.account_c_id}-${var.aws_region}"
+  bucket   = "sagemaker-studio-${var.account_c_id}-${var.aws_region}-${local.domain_suffix}"
 
   tags = merge(var.tags, {
     Purpose = "SageMaker Unified Studio Domain Storage"
@@ -482,6 +490,7 @@ module "tooling_blueprint_account_c" {
   domain_account_id = var.account_a_id
   blueprint_name    = "Tooling"
 
+  skip_blueprint_lookup    = true
   environment_blueprint_id = data.aws_datazone_environment_blueprint.account_c_tooling["tooling"].id
 
   regional_parameters = local.account_c_regional_params
@@ -510,6 +519,7 @@ module "blueprints_account_c" {
   domain_account_id = var.account_a_id
   blueprint_name    = each.value.blueprint_name
 
+  skip_blueprint_lookup    = true
   environment_blueprint_id = data.aws_datazone_environment_blueprint.account_c[each.key].id
 
   regional_parameters = local.account_c_regional_params

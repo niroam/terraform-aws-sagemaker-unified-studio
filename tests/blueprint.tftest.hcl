@@ -309,6 +309,7 @@ run "blueprint_child_account" {
   variables {
     blueprint_name           = "DataLake"
     domain_account_id        = "999999999999"
+    skip_blueprint_lookup    = true
     environment_blueprint_id = "domain-acct-bp-id"
     domain_unit_ids          = ["unit-a", "unit-b"]
     skip_subnet_validation   = true

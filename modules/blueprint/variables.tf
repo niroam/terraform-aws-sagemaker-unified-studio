@@ -121,8 +121,14 @@ variable "skip_subnet_validation" {
   default     = false
 }
 
+variable "skip_blueprint_lookup" {
+  description = "Skip the blueprint-by-name lookup and use environment_blueprint_id instead. Set to true when the module runs with a child (associated) account's provider, because the lookup needs domain-account credentials."
+  type        = bool
+  default     = false
+}
+
 variable "environment_blueprint_id" {
-  description = "Pre-resolved environment blueprint ID. If provided, skips the data lookup (which requires domain-account credentials). Required for cross-account deployments where the blueprint module runs with a different account's provider."
+  description = "Pre-resolved environment blueprint ID. Used only when skip_blueprint_lookup = true (required then). Look it up with the domain account's provider and pass it in."
   type        = string
   default     = null
 }
