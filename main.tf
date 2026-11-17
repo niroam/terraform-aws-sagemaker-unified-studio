@@ -338,8 +338,8 @@ module "tooling_blueprint" {
 #####################################################################################
 
 resource "aws_ssm_parameter" "q_domain" {
-  name  = "/amazon/datazone/q/${aws_datazone_domain.main.id}"
-  type  = "String"
+  name = "/amazon/datazone/q/${aws_datazone_domain.main.id}"
+  type = "String"
   value = jsonencode({
     domainId = aws_datazone_domain.main.id
     region   = local.region

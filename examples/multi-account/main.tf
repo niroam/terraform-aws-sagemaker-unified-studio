@@ -248,47 +248,18 @@ resource "aws_s3_bucket_public_access_block" "account_b" {
 # Phase 2: Account B — Producer (gated by enable_account_b)
 #####################################################################################
 
-# Share the domain with Account B via RAM (required before Account B can call DataZone APIs)
-resource "aws_ram_resource_share" "account_b" {
-  provider = aws.account_a
-  count    = var.enable_account_b ? 1 : 0
-
-  name                      = "DataZone-EXTENDED_ACCESS-${module.domain.domain_id}-account-b"
-  allow_external_principals = false
-  permission_arns           = ["arn:aws:ram::aws:permission/AWSRAMPermissionsAmazonDatazoneDomainExtendedServiceAccess"]
-
-  tags = var.tags
-}
-
-resource "aws_ram_resource_association" "account_b_domain" {
-  provider = aws.account_a
-  count    = var.enable_account_b ? 1 : 0
-
-  resource_share_arn = aws_ram_resource_share.account_b[0].arn
-  resource_arn       = module.domain.domain_arn
-}
-
-resource "aws_ram_principal_association" "account_b" {
-  provider = aws.account_a
-  count    = var.enable_account_b ? 1 : 0
-
-  resource_share_arn = aws_ram_resource_share.account_b[0].arn
-  principal          = var.account_b_id
-}
-
-# Bootstrap IAM roles in Account B with trust back to Account A
-module "bootstrap_account_b" {
+# Account B: share the domain via RAM, accept the share (unless in the same AWS
+# Organization) and bootstrap the Provisioning / ManageAccess roles with trust to Account A.
+module "cross_account_b" {
   count  = var.enable_account_b ? 1 : 0
-  source = "../../modules/blueprint-bootstrap"
+  source = "../../modules/cross-account"
   providers = {
-    aws = aws.account_b
+    aws.source      = aws.account_a
+    aws.destination = aws.account_b
   }
 
-  domain_id         = module.domain.domain_id
-  domain_account_id = var.account_a_id
-  tags              = var.tags
-
-  depends_on = [aws_ram_principal_association.account_b]
+  domain_id           = module.domain.domain_id
+  using_organizations = var.using_organizations
 }
 
 # Configure blueprints in Account B (including Tooling — required for ON_CREATE blueprints)
@@ -297,7 +268,7 @@ locals {
     data_lake = { blueprint_name = "DataLake" }
   } : {}
 
-  # Tooling is separate because it needs global_parameters (query execution role)
+  # Tooling is kept separate so it is always configured before other blueprints
   account_b_tooling = var.enable_account_b ? {
     tooling = { blueprint_name = "Tooling" }
   } : {}
@@ -311,7 +282,7 @@ locals {
   } : {}
 }
 
-# Tooling blueprint in Account B — needs global_parameters so uses awscc provider path
+# Tooling blueprint in Account B
 module "tooling_blueprint_account_b" {
   source   = "../../modules/blueprint"
   for_each = local.account_b_tooling
@@ -331,11 +302,10 @@ module "tooling_blueprint_account_b" {
 
   global_parameters = {}
 
-  manage_access_role_arn = module.bootstrap_account_b[0].manage_access_role_arn
-  provisioning_role_arn  = module.bootstrap_account_b[0].provisioning_role_arn
+  manage_access_role_arn = module.cross_account_b[0].manage_access_role_arn
+  provisioning_role_arn  = module.cross_account_b[0].provisioning_role_arn
 
   domain_unit_ids        = [module.domain.domain_root_unit_id]
-  create_policy_grant    = false
   skip_subnet_validation = true
 
   tags = var.tags
@@ -359,77 +329,16 @@ module "blueprints_account_b" {
 
   regional_parameters = local.account_b_regional_params
 
-  manage_access_role_arn = module.bootstrap_account_b[0].manage_access_role_arn
-  provisioning_role_arn  = module.bootstrap_account_b[0].provisioning_role_arn
+  manage_access_role_arn = module.cross_account_b[0].manage_access_role_arn
+  provisioning_role_arn  = module.cross_account_b[0].provisioning_role_arn
 
   # Cross-account: pass domain_unit_ids explicitly
   domain_unit_ids = [module.domain.domain_root_unit_id]
-
-  # Policy grants created separately using Account A's provider
-  create_policy_grant = false
 
   # VPC is created in the same apply — subnet IDs aren't known at plan time
   skip_subnet_validation = true
 
   tags = var.tags
-}
-
-# Policy grants for Account B blueprints (domain-level, runs in Account A)
-resource "awscc_datazone_policy_grant" "account_b_blueprints" {
-  provider = awscc.account_b
-  for_each = local.account_b_blueprints
-
-  domain_identifier = module.domain.domain_id
-  entity_type       = "ENVIRONMENT_BLUEPRINT_CONFIGURATION"
-  entity_identifier = module.blueprints_account_b[each.key].entity_id
-  policy_type       = "CREATE_ENVIRONMENT_FROM_BLUEPRINT"
-
-  detail = {
-    create_environment_from_blueprint = jsonencode({})
-  }
-
-  principal = {
-    project = {
-      project_designation = "CONTRIBUTOR"
-      project_grant_filter = {
-        domain_unit_filter = {
-          domain_unit                = module.domain.domain_root_unit_id
-          include_child_domain_units = true
-        }
-      }
-    }
-  }
-
-  depends_on = [module.blueprints_account_b]
-}
-
-# Policy grant for Tooling blueprint in Account B
-resource "awscc_datazone_policy_grant" "account_b_tooling" {
-  provider = awscc.account_b
-  for_each = local.account_b_tooling
-
-  domain_identifier = module.domain.domain_id
-  entity_type       = "ENVIRONMENT_BLUEPRINT_CONFIGURATION"
-  entity_identifier = module.tooling_blueprint_account_b[each.key].entity_id
-  policy_type       = "CREATE_ENVIRONMENT_FROM_BLUEPRINT"
-
-  detail = {
-    create_environment_from_blueprint = jsonencode({})
-  }
-
-  principal = {
-    project = {
-      project_designation = "CONTRIBUTOR"
-      project_grant_filter = {
-        domain_unit_filter = {
-          domain_unit                = module.domain.domain_root_unit_id
-          include_child_domain_units = true
-        }
-      }
-    }
-  }
-
-  depends_on = [module.tooling_blueprint_account_b]
 }
 
 # Producer project profile
@@ -441,14 +350,15 @@ module "producer_profile" {
     awscc = awscc.account_a
   }
 
-  domain_id          = module.domain.domain_id
-  name               = "Producer - DataLake"
-  description        = "Minimal DataLake (Glue + Athena) in Account B"
+  domain_id                   = module.domain.domain_id
+  name                        = "Producer - DataLake"
+  description                 = "Minimal DataLake (Glue + Athena) in Account B"
   tooling_account_id          = var.account_b_id
   additional_tooling_accounts = []
 
   blueprints = {
     "DataLake" = {
+      blueprint       = "DataLake"
       account_id      = var.account_b_id
       deployment_mode = "ON_CREATE"
     }
@@ -459,53 +369,25 @@ module "producer_profile" {
   # Cross-account: blueprint configs in Account B aren't visible from Account A
   skip_blueprint_validation = true
 
-  depends_on = [awscc_datazone_policy_grant.account_b_blueprints, awscc_datazone_policy_grant.account_b_tooling]
+  depends_on = [module.blueprints_account_b, module.tooling_blueprint_account_b]
 }
 
 #####################################################################################
 # Phase 3: Account C — Consumer (gated by enable_account_c)
 #####################################################################################
 
-# Share the domain with Account C via RAM
-resource "aws_ram_resource_share" "account_c" {
-  provider = aws.account_a
-  count    = var.enable_account_c ? 1 : 0
-
-  name                      = "DataZone-EXTENDED_ACCESS-${module.domain.domain_id}-account-c"
-  allow_external_principals = false
-  permission_arns           = ["arn:aws:ram::aws:permission/AWSRAMPermissionsAmazonDatazoneDomainExtendedServiceAccess"]
-
-  tags = var.tags
-}
-
-resource "aws_ram_resource_association" "account_c_domain" {
-  provider = aws.account_a
-  count    = var.enable_account_c ? 1 : 0
-
-  resource_share_arn = aws_ram_resource_share.account_c[0].arn
-  resource_arn       = module.domain.domain_arn
-}
-
-resource "aws_ram_principal_association" "account_c" {
-  provider = aws.account_a
-  count    = var.enable_account_c ? 1 : 0
-
-  resource_share_arn = aws_ram_resource_share.account_c[0].arn
-  principal          = var.account_c_id
-}
-
-module "bootstrap_account_c" {
+# Account C: share the domain via RAM, accept the share (unless in the same AWS
+# Organization) and bootstrap the Provisioning / ManageAccess roles with trust to Account A.
+module "cross_account_c" {
   count  = var.enable_account_c ? 1 : 0
-  source = "../../modules/blueprint-bootstrap"
+  source = "../../modules/cross-account"
   providers = {
-    aws = aws.account_c
+    aws.source      = aws.account_a
+    aws.destination = aws.account_c
   }
 
-  domain_id         = module.domain.domain_id
-  domain_account_id = var.account_a_id
-  tags              = var.tags
-
-  depends_on = [aws_ram_principal_association.account_c]
+  domain_id           = module.domain.domain_id
+  using_organizations = var.using_organizations
 }
 
 #checkov:skip=CKV2_AWS_61:Lifecycle configuration not required for tooling storage
@@ -606,11 +488,10 @@ module "tooling_blueprint_account_c" {
 
   global_parameters = {}
 
-  manage_access_role_arn = module.bootstrap_account_c[0].manage_access_role_arn
-  provisioning_role_arn  = module.bootstrap_account_c[0].provisioning_role_arn
+  manage_access_role_arn = module.cross_account_c[0].manage_access_role_arn
+  provisioning_role_arn  = module.cross_account_c[0].provisioning_role_arn
 
   domain_unit_ids        = [module.domain.domain_root_unit_id]
-  create_policy_grant    = false
   skip_subnet_validation = true
 
   tags = var.tags
@@ -633,73 +514,15 @@ module "blueprints_account_c" {
 
   regional_parameters = local.account_c_regional_params
 
-  manage_access_role_arn = module.bootstrap_account_c[0].manage_access_role_arn
-  provisioning_role_arn  = module.bootstrap_account_c[0].provisioning_role_arn
+  manage_access_role_arn = module.cross_account_c[0].manage_access_role_arn
+  provisioning_role_arn  = module.cross_account_c[0].provisioning_role_arn
 
-  domain_unit_ids     = [module.domain.domain_root_unit_id]
-  create_policy_grant = false
+  domain_unit_ids = [module.domain.domain_root_unit_id]
 
   # VPC is created in the same apply
   skip_subnet_validation = true
 
   tags = var.tags
-}
-
-resource "awscc_datazone_policy_grant" "account_c_blueprints" {
-  provider = awscc.account_c
-  for_each = local.account_c_blueprints
-
-  domain_identifier = module.domain.domain_id
-  entity_type       = "ENVIRONMENT_BLUEPRINT_CONFIGURATION"
-  entity_identifier = module.blueprints_account_c[each.key].entity_id
-  policy_type       = "CREATE_ENVIRONMENT_FROM_BLUEPRINT"
-
-  detail = {
-    create_environment_from_blueprint = jsonencode({})
-  }
-
-  principal = {
-    project = {
-      project_designation = "CONTRIBUTOR"
-      project_grant_filter = {
-        domain_unit_filter = {
-          domain_unit                = module.domain.domain_root_unit_id
-          include_child_domain_units = true
-        }
-      }
-    }
-  }
-
-  depends_on = [module.blueprints_account_c]
-}
-
-# Policy grant for Tooling blueprint in Account C
-resource "awscc_datazone_policy_grant" "account_c_tooling" {
-  provider = awscc.account_c
-  for_each = local.account_c_tooling
-
-  domain_identifier = module.domain.domain_id
-  entity_type       = "ENVIRONMENT_BLUEPRINT_CONFIGURATION"
-  entity_identifier = module.tooling_blueprint_account_c[each.key].entity_id
-  policy_type       = "CREATE_ENVIRONMENT_FROM_BLUEPRINT"
-
-  detail = {
-    create_environment_from_blueprint = jsonencode({})
-  }
-
-  principal = {
-    project = {
-      project_designation = "CONTRIBUTOR"
-      project_grant_filter = {
-        domain_unit_filter = {
-          domain_unit                = module.domain.domain_root_unit_id
-          include_child_domain_units = true
-        }
-      }
-    }
-  }
-
-  depends_on = [module.tooling_blueprint_account_c]
 }
 
 module "consumer_profile" {
@@ -710,14 +533,15 @@ module "consumer_profile" {
     awscc = awscc.account_a
   }
 
-  domain_id          = module.domain.domain_id
-  name               = "Consumer - DataLake"
-  description        = "Minimal DataLake (Glue + Athena) in Account C"
+  domain_id                   = module.domain.domain_id
+  name                        = "Consumer - DataLake"
+  description                 = "Minimal DataLake (Glue + Athena) in Account C"
   tooling_account_id          = var.account_c_id
   additional_tooling_accounts = []
 
   blueprints = {
     "DataLake" = {
+      blueprint       = "DataLake"
       account_id      = var.account_c_id
       deployment_mode = "ON_CREATE"
     }
@@ -727,7 +551,7 @@ module "consumer_profile" {
 
   skip_blueprint_validation = true
 
-  depends_on = [awscc_datazone_policy_grant.account_c_blueprints, awscc_datazone_policy_grant.account_c_tooling]
+  depends_on = [module.blueprints_account_c, module.tooling_blueprint_account_c]
 }
 
 #####################################################################################
@@ -774,7 +598,6 @@ module "producer_project" {
   project_name        = "data-producer-${random_id.project_suffix.hex}"
   project_description = "Producer project — data engineering workloads in Account B"
   project_profile_id  = module.producer_profile[0].project_profile_id
-  user_list           = var.producer_users
 
   depends_on = [module.project_grants]
 }
@@ -791,7 +614,58 @@ module "consumer_project" {
   project_name        = "ml-consumer-${random_id.project_suffix.hex}"
   project_description = "Consumer project — ML and analytics workloads in Account C"
   project_profile_id  = module.consumer_profile[0].project_profile_id
-  user_list           = var.consumer_users
 
   depends_on = [module.project_grants]
+}
+
+#####################################################################################
+# Project membership
+# Projects no longer take a user list. SSO users are registered as domain user
+# profiles, then added as PROJECT_OWNER through the project-membership module.
+#####################################################################################
+
+resource "aws_datazone_user_profile" "producer_users" {
+  provider          = aws.account_a
+  for_each          = var.enable_account_b ? toset(var.producer_users) : toset([])
+  domain_identifier = module.domain.domain_id
+  user_identifier   = each.key
+  user_type         = "SSO_USER"
+}
+
+resource "aws_datazone_user_profile" "consumer_users" {
+  provider          = aws.account_a
+  for_each          = var.enable_account_c ? toset(var.consumer_users) : toset([])
+  domain_identifier = module.domain.domain_id
+  user_identifier   = each.key
+  user_type         = "SSO_USER"
+}
+
+module "producer_membership" {
+  count  = var.enable_account_b && length(var.producer_users) > 0 ? 1 : 0
+  source = "../../modules/project-membership"
+  providers = {
+    aws   = aws.account_a
+    awscc = awscc.account_a
+  }
+
+  domain_id      = module.domain.domain_id
+  project_id     = module.producer_project[0].project_id
+  project_owners = { sso_users = var.producer_users }
+
+  depends_on = [aws_datazone_user_profile.producer_users]
+}
+
+module "consumer_membership" {
+  count  = var.enable_account_c && length(var.consumer_users) > 0 ? 1 : 0
+  source = "../../modules/project-membership"
+  providers = {
+    aws   = aws.account_a
+    awscc = awscc.account_a
+  }
+
+  domain_id      = module.domain.domain_id
+  project_id     = module.consumer_project[0].project_id
+  project_owners = { sso_users = var.consumer_users }
+
+  depends_on = [aws_datazone_user_profile.consumer_users]
 }

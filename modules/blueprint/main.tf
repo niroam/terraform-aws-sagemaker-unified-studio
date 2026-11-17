@@ -53,9 +53,9 @@ data "aws_subnet" "validation" {
 ######################################
 
 locals {
-  account_id       = data.aws_caller_identity.current.account_id
-  region           = data.aws_region.current.region
-  domain_id_suffix = replace(var.domain_id, "/^dzd-/", "")
+  account_id        = data.aws_caller_identity.current.account_id
+  region            = data.aws_region.current.region
+  domain_id_suffix  = replace(var.domain_id, "/^dzd-/", "")
   domain_account_id = var.domain_account_id != null ? var.domain_account_id : local.account_id
 
   # Resolved blueprint ID: pre-provided or looked up via data source
@@ -170,8 +170,9 @@ resource "aws_datazone_environment_blueprint_configuration" "this" {
 
 ######################################
 # Policy Grant
-# Skipped in cross-account mode — the grant must be created using the domain
-# account's provider since it's a domain-level operation.
+# Created with whichever account's provider runs this module. In multi-account
+# setups that is the associated (child) account that owns the blueprint
+# configuration; the entity identifier is "<that account>:<blueprint id>".
 ######################################
 
 resource "awscc_datazone_policy_grant" "this" {

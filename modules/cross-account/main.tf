@@ -103,22 +103,20 @@ resource "aws_ram_resource_share_accepter" "receiver_accept" {
 
 # Create the SageMakerProvisioning and ManageAccess IAM roles in the
 # destination account so blueprint configurations can reference them when
-# the domain provisions environments cross-account. Lake Formation settings
-# are also configured on the destination account.
+# the domain provisions environments cross-account.
 #
 # The bootstrap submodule only consumes the default `aws` provider; we map
 # our `aws.destination` alias to it so all created resources land in the
 # associated account.
 module "bootstrap" {
-  source = "../blueprint/bootstrap"
+  source = "../blueprint-bootstrap"
 
   providers = {
     aws = aws.destination
   }
 
-  domain_id                = data.aws_datazone_domain.main.id
-  domain_account_id        = data.aws_caller_identity.current.account_id
-  configure_lake_formation = true
+  domain_id         = data.aws_datazone_domain.main.id
+  domain_account_id = data.aws_caller_identity.current.account_id
 
   depends_on = [
     aws_ram_resource_share.domain_share,

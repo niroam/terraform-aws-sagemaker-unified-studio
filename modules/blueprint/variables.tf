@@ -110,7 +110,7 @@ variable "tags" {
 }
 
 variable "create_policy_grant" {
-  description = "Whether to create the CREATE_ENVIRONMENT_FROM_BLUEPRINT policy grant. Set to false for cross-account deployments where the policy grant must be created separately using the domain account's provider."
+  description = "Whether to create the CREATE_ENVIRONMENT_FROM_BLUEPRINT policy grant. Set to false only if you manage the grant yourself. In multi-account setups the grant is created by the associated account that owns the blueprint configuration, so the default works."
   type        = bool
   default     = true
 }

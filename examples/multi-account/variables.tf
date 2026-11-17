@@ -117,3 +117,9 @@ variable "tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "using_organizations" {
+  description = "Set to true when Account A and the associated accounts are in the same AWS Organization with RAM sharing enabled. RAM shares are then auto-accepted and the accept step is skipped."
+  type        = bool
+  default     = false
+}

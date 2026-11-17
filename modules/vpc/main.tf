@@ -22,7 +22,7 @@ data "aws_availability_zones" "available" {
 }
 
 locals {
-  region = data.aws_region.current.id
+  region = data.aws_region.current.region
 
   # Auto-select AZs if not provided
   azs = length(var.availability_zones) > 0 ? var.availability_zones : slice(
@@ -41,7 +41,7 @@ locals {
   public_subnet_cidr   = cidrsubnet(var.vpc_cidr, 5, 24 + local.az_count)
 
   common_tags = merge(var.tags, {
-    CreatedForUseWithSageMakerUnifiedStudio  = "true"
+    CreatedForUseWithSageMakerUnifiedStudio    = "true"
     "for-use-with-amazon-emr-managed-policies" = "true"
   })
 }
