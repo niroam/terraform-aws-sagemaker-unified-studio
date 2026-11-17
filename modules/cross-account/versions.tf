@@ -7,5 +7,9 @@ terraform {
       version               = ">= 6.19.0"
       configuration_aliases = [aws.source, aws.destination]
     }
+    time = {
+      source  = "hashicorp/time"
+      version = ">= 0.13.1"
+    }
   }
 }

@@ -125,3 +125,21 @@ module "bootstrap" {
     aws_ram_resource_share_accepter.receiver_accept,
   ]
 }
+
+######################################
+# Share propagation wait
+######################################
+
+# The domain share takes a few seconds to reach the destination account.
+# Calls made as the destination account straight away (for example
+# PutEnvironmentBlueprintConfiguration) can fail with "Unauthorized" until it does.
+# Role outputs depend on this wait, so callers are held back automatically.
+resource "time_sleep" "share_propagation" {
+  create_duration = "60s"
+
+  depends_on = [
+    aws_ram_resource_association.domain_share_domain_association,
+    aws_ram_principal_association.domain_share_principal_association,
+    aws_ram_resource_share_accepter.receiver_accept,
+  ]
+}
