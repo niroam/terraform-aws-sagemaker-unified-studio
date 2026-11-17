@@ -53,9 +53,9 @@ data "aws_subnet" "validation" {
 ######################################
 
 locals {
-  account_id       = data.aws_caller_identity.current.account_id
-  region           = data.aws_region.current.id
-  domain_id_suffix = replace(var.domain_id, "/^dzd-/", "")
+  account_id        = data.aws_caller_identity.current.account_id
+  region            = data.aws_region.current.id
+  domain_id_suffix  = replace(var.domain_id, "/^dzd-/", "")
   domain_account_id = var.domain_account_id != null ? var.domain_account_id : local.account_id
 
   # Resolved blueprint ID: pre-provided or looked up via data source
@@ -65,9 +65,6 @@ locals {
 
   # Whether this blueprint uses regional parameters
   has_regional_parameters = length(var.regional_parameters) > 0
-
-  # Whether this blueprint uses global parameters
-  has_global_parameters = length(var.global_parameters) > 0
 
   # 2-tier role resolution: user-provided > data lookup > fail
   default_provisioning_role_name  = "AmazonSageMakerProvisioning-${local.account_id}-${var.domain_id}"
@@ -96,17 +93,6 @@ locals {
       "VpcId"      = params.vpc_id
     }
   } : null
-
-  awscc_formatted_regional_parameters = [
-    for r, params in var.regional_parameters : {
-      region = r
-      parameters = {
-        "S3Location" = params.s3_uri
-        "Subnets"    = join(",", params.subnet_ids)
-        "VpcId"      = params.vpc_id
-      }
-    }
-  ]
 
   # Resolve domain unit IDs: user-provided list, or fall back to root domain unit
   # In cross-account mode, domain_unit_ids MUST be provided since the domain data source is skipped
@@ -148,7 +134,7 @@ resource "terraform_data" "provisioning_role_validation" {
   lifecycle {
     precondition {
       condition     = local.provisioning_role_arn != null
-      error_message = "Provisioning role '${local.default_provisioning_role_name}' not found. Please create it first using the bootstrap submodule (modules/blueprint/bootstrap) or pass var.provisioning_role_arn explicitly."
+      error_message = "Provisioning role '${local.default_provisioning_role_name}' not found. Please create it first using the bootstrap submodule (modules/blueprint-bootstrap) or pass var.provisioning_role_arn explicitly."
     }
   }
 }
@@ -157,7 +143,7 @@ resource "terraform_data" "manage_access_role_validation" {
   lifecycle {
     precondition {
       condition     = local.manage_access_role_arn != null
-      error_message = "Manage access role '${local.default_manage_access_role_name}' not found. Please create it first using the bootstrap submodule (modules/blueprint/bootstrap) or pass var.manage_access_role_arn explicitly."
+      error_message = "Manage access role '${local.default_manage_access_role_name}' not found. Please create it first using the bootstrap submodule (modules/blueprint-bootstrap) or pass var.manage_access_role_arn explicitly."
     }
   }
 }
@@ -167,32 +153,13 @@ resource "terraform_data" "manage_access_role_validation" {
 ######################################
 
 resource "aws_datazone_environment_blueprint_configuration" "this" {
-  count                    = local.has_global_parameters ? 0 : 1
   domain_id                = var.domain_id
   environment_blueprint_id = local.blueprint_id
   manage_access_role_arn   = local.manage_access_role_arn
   provisioning_role_arn    = local.provisioning_role_arn
   enabled_regions          = local.enabled_regions
   regional_parameters      = local.regional_parameters
-
-  depends_on = [
-    terraform_data.subnet_vpc_validation,
-    terraform_data.provisioning_role_validation,
-    terraform_data.manage_access_role_validation,
-  ]
-}
-
-resource "awscc_datazone_environment_blueprint_configuration" "this" {
-  count                            = local.has_global_parameters ? 1 : 0
-  domain_identifier                = var.domain_id
-  environment_blueprint_identifier = var.blueprint_name
-  enabled_regions                  = local.enabled_regions
-  manage_access_role_arn           = local.manage_access_role_arn
-  provisioning_role_arn            = local.provisioning_role_arn
-
-  regional_parameters = local.awscc_formatted_regional_parameters
-
-  global_parameters = var.global_parameters
+  global_parameters        = var.global_parameters
 
   depends_on = [
     terraform_data.subnet_vpc_validation,
@@ -231,7 +198,7 @@ resource "awscc_datazone_policy_grant" "this" {
     }
   }
 
-  depends_on = [aws_datazone_environment_blueprint_configuration.this, awscc_datazone_environment_blueprint_configuration.this]
+  depends_on = [aws_datazone_environment_blueprint_configuration.this]
 }
 
 ######################################

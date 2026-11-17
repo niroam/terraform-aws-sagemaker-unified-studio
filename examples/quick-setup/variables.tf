@@ -12,11 +12,23 @@ variable "aws_region" {
 
   validation {
     condition = contains([
-      "us-east-1", "us-east-2", "us-west-1", "us-west-2",
-      "eu-west-1", "eu-west-2", "eu-central-1",
-      "ap-southeast-1", "ap-southeast-2", "ap-northeast-1"
+      "us-east-1",      # US East (N. Virginia)
+      "us-east-2",      # US East (Ohio)
+      "us-west-2",      # US West (Oregon)
+      "ca-central-1",   # Canada (Central)
+      "sa-east-1",      # South America (São Paulo)
+      "eu-west-1",      # Europe (Ireland)
+      "eu-west-2",      # Europe (London)
+      "eu-west-3",      # Europe (Paris)
+      "eu-central-1",   # Europe (Frankfurt)
+      "eu-north-1",     # Europe (Stockholm)
+      "ap-northeast-1", # Asia Pacific (Tokyo)
+      "ap-northeast-2", # Asia Pacific (Seoul)
+      "ap-southeast-1", # Asia Pacific (Singapore)
+      "ap-southeast-2", # Asia Pacific (Sydney)
+      "ap-south-1"      # Asia Pacific (Mumbai)
     ], var.aws_region)
-    error_message = "AWS region must be one of the supported regions for SageMaker Unified Studio."
+    error_message = "AWS region must be one of the supported regions for SageMaker Unified Studio. For more information, please see https://docs.aws.amazon.com/sagemaker-unified-studio/latest/adminguide/supported-regions.html"
   }
 }
 
@@ -97,27 +109,6 @@ variable "user_role_policy_arns" {
   }
 }
 
-variable "model_management_role_arn" {
-  description = "ARN of existing AmazonDataZoneBedrockModelManagementRole. If null, auto-created by the domain module."
-  type        = string
-  default     = null
-
-  validation {
-    condition     = var.model_management_role_arn == null || can(regex("^arn:aws:iam::[0-9]{12}:role/.+", var.model_management_role_arn))
-    error_message = "Must be a valid IAM role ARN."
-  }
-}
-
-variable "model_consumption_role_arn" {
-  description = "ARN of existing AmazonDataZoneBedrockFMConsumptionRole. If null, auto-created by the domain module."
-  type        = string
-  default     = null
-
-  validation {
-    condition     = var.model_consumption_role_arn == null || can(regex("^arn:aws:iam::[0-9]{12}:role/.+", var.model_consumption_role_arn))
-    error_message = "Must be a valid IAM role ARN."
-  }
-}
 
 #####################################################################################
 # Blueprint Selection
@@ -172,10 +163,32 @@ variable "enable_sso" {
   default     = false
 }
 
-variable "sso_users" {
-  description = "A list of SSO user identifiers to add as members to the created domain and project"
-  type        = list(string)
-  default     = []
+# Principal grouping used by the membership wiring. Each variable accepts any
+# combination of SSO users, SSO groups, IAM users, and IAM roles. Empty lists
+# are fine.
+#
+# - project_owners       : added to the created project as PROJECT_OWNER
+# - project_contributors : added to the created project as PROJECT_CONTRIBUTOR
+variable "project_owners" {
+  description = "Principals to add to the created project as PROJECT_OWNER."
+  type = object({
+    sso_users  = optional(list(string), [])
+    sso_groups = optional(list(string), [])
+    iam_users  = optional(list(string), [])
+    iam_roles  = optional(list(string), [])
+  })
+  default = {}
+}
+
+variable "project_contributors" {
+  description = "Principals to add to the created project as PROJECT_CONTRIBUTOR."
+  type = object({
+    sso_users  = optional(list(string), [])
+    sso_groups = optional(list(string), [])
+    iam_users  = optional(list(string), [])
+    iam_roles  = optional(list(string), [])
+  })
+  default = {}
 }
 
 #####################################################################################

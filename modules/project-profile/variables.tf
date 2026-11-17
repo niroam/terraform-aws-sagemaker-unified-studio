@@ -70,11 +70,17 @@ variable "additional_tooling_accounts" {
 
 variable "blueprints" {
   description = <<-EOT
-    Map of blueprints to include in this project profile.
-    Key = blueprint name (e.g., "Tooling", "DataLake", "RedshiftServerless").
-    The blueprint ID is resolved internally via data lookup.
+    Map of environment configurations to include in this project profile.
 
-    Tooling must always be included and automatically gets deployment_order = 1.
+    Key = the environment configuration name (e.g., "OnDemand Redshift Serverless").
+    `blueprint` (required) = the managed blueprint name to resolve to a blueprint ID
+    via data lookup (e.g., "RedshiftServerless", "DataLake", "QuickSight").
+
+    The map key is always treated as the configuration name only; the blueprint is
+    always resolved from the `blueprint` attribute. This allows multiple configurations
+    to reference the same blueprint (e.g., an ON_CREATE and an ON_DEMAND Redshift).
+
+    Tooling is added automatically (deployment_order = 0) and does not need an entry.
     Note: For EmrOnEks, you must provide eksClusterArn in parameter_overrides.
 
     For multi-account deployments, set `account_id` per blueprint to specify which
@@ -83,10 +89,14 @@ variable "blueprints" {
 
     Example:
       blueprints = {
-        Tooling            = {}
-        DataLake           = { account_id = "123456789012", region = "us-west-2", parameter_overrides = { glueDbName = { value = "my_db" } } }
-        RedshiftServerless = {
-          account_id      = "123456789012"
+        "Lakehouse Database" = {
+          blueprint       = "DataLake"
+          deployment_mode = "ON_CREATE"
+          account_id      = "123456789012" # optional: multi-account only
+          parameter_overrides = { glueDbName = { value = "glue_db", is_editable = true } }
+        }
+        "OnDemand Redshift Serverless" = {
+          blueprint       = "RedshiftServerless"
           deployment_mode = "ON_DEMAND"
           region          = "eu-west-1"
           parameter_overrides = {
@@ -96,6 +106,7 @@ variable "blueprints" {
       }
   EOT
   type = map(object({
+    blueprint       = string
     description     = optional(string)
     account_id      = optional(string)
     deployment_mode = optional(string, "ON_CREATE")
@@ -106,6 +117,13 @@ variable "blueprints" {
     })), {})
   }))
 
+
+  validation {
+    condition = alltrue([
+      for name, bp in var.blueprints : bp.blueprint != null && bp.blueprint != ""
+    ])
+    error_message = "Each entry must set a non-empty `blueprint` (the managed blueprint name to look up)."
+  }
 
   validation {
     condition = alltrue([

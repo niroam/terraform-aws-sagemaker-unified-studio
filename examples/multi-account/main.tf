@@ -279,7 +279,7 @@ resource "aws_ram_principal_association" "account_b" {
 # Bootstrap IAM roles in Account B with trust back to Account A
 module "bootstrap_account_b" {
   count  = var.enable_account_b ? 1 : 0
-  source = "../../modules/blueprint/bootstrap"
+  source = "../../modules/blueprint-bootstrap"
   providers = {
     aws = aws.account_b
   }
@@ -496,7 +496,7 @@ resource "aws_ram_principal_association" "account_c" {
 
 module "bootstrap_account_c" {
   count  = var.enable_account_c ? 1 : 0
-  source = "../../modules/blueprint/bootstrap"
+  source = "../../modules/blueprint-bootstrap"
   providers = {
     aws = aws.account_c
   }
@@ -744,7 +744,7 @@ locals {
 
 module "project_grants" {
   count  = length(local.all_profile_ids) > 0 ? 1 : 0
-  source = "../../modules/policy-grant/create_project"
+  source = "../../modules/policy-grant-create-project"
   providers = {
     aws   = aws.account_a
     awscc = awscc.account_a

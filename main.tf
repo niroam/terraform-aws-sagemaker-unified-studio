@@ -10,7 +10,7 @@
 data "aws_caller_identity" "current" {}
 data "aws_region" "current" {}
 
-resource "random_string" "role_name_suffix" {
+resource "random_string" "suffix" {
   length  = 8
   special = false
 }
@@ -20,11 +20,11 @@ locals {
   region     = data.aws_region.current.id
 
   # Generate dynamic domain name if not provided
-  domain_name = var.domain_name != null ? var.domain_name : "domain-${formatdate("MM-DD-YYYY-HHmmss", timestamp())}"
+  domain_name = var.domain_name != null ? var.domain_name : "domain-${random_string.suffix.result}"
 
   # Default role names for SageMaker Unified Studio
-  default_domain_execution_role_name = "AmazonSageMakerDomainExecution${random_string.role_name_suffix.result}"
-  default_domain_service_role_name   = "AmazonSageMakerDomainService${random_string.role_name_suffix.result}"
+  default_domain_execution_role_name = "AmazonSageMakerDomainExecution${random_string.suffix.result}"
+  default_domain_service_role_name   = "AmazonSageMakerDomainService${random_string.suffix.result}"
 
   # Role creation: count driven by variable only (not data source) to avoid flip-flop.
   # Data sources are used only for ARN resolution when role pre-exists outside Terraform.
@@ -150,7 +150,7 @@ resource "aws_iam_role_policy_attachment" "domain_service_policy" {
 resource "aws_iam_role" "query_execution" {
   count = var.query_execution_role_arn == null ? 1 : 0
 
-  name = "AmazonSageMakerQueryExecution${random_string.role_name_suffix.result}"
+  name = "AmazonSageMakerQueryExecution${random_string.suffix.result}"
   path = "/service-role/"
 
   assume_role_policy = jsonencode({
@@ -190,12 +190,11 @@ resource "aws_iam_role_policy_attachment" "query_execution_policy" {
 #####################################################################################
 
 module "bootstrap" {
-  source = "./modules/blueprint/bootstrap"
+  source = "./modules/blueprint-bootstrap"
 
   domain_id                 = aws_datazone_domain.main.id
   create_provisioning_role  = var.provisioning_role_arn == null
   create_manage_access_role = var.manage_access_role_arn == null
-  configure_lake_formation  = true
   tags                      = var.tags
 }
 
@@ -229,6 +228,21 @@ resource "aws_datazone_domain" "main" {
     DomainVersion = "V2"
     Purpose       = "SageMaker-Unified-Studio"
   })
+
+  # Tie the domain execution/service roles (and their policy attachments) to the
+  # domain lifecycle. The domain already references the role ARNs implicitly, but
+  # the policy attachments do not — without this, Terraform could remove the
+  # attachments before destroying the domain. Declaring the dependency here forces:
+  #   - create: roles + policy attachments are fully provisioned BEFORE the domain
+  #   - destroy: the domain is deleted BEFORE its roles/attachments are removed
+  # No dependency cycle is created because the roles/attachments never reference
+  # the domain.
+  depends_on = [
+    aws_iam_role.domain_execution,
+    aws_iam_role.domain_service,
+    aws_iam_role_policy_attachment.domain_execution_policy,
+    aws_iam_role_policy_attachment.domain_service_policy,
+  ]
 }
 
 # Data source needed to get root domain unit
@@ -248,13 +262,18 @@ locals {
 #checkov:skip=CKV2_AWS_61:Lifecycle configuration not required for tooling storage
 #checkov:skip=CKV2_AWS_62:Event notifications not required for tooling storage
 #checkov:skip=CKV_AWS_144:Cross-region replication not required for tooling storage
+#checkov:skip=CKV_AWS_18:Access logging intentionally disabled; logging into the same bucket causes recursive logging and self-logging is not a supported service standard
+#tfsec:ignore:aws-s3-enable-versioning
+#tfsec:ignore:aws-s3-enable-bucket-logging Access logging intentionally disabled to avoid recursive logging into the same bucket
 resource "aws_s3_bucket" "domain" {
   count  = var.s3_bucket_name == null ? 1 : 0
-  bucket = "sagemaker-studio-${local.account_id}-${local.region}"
+  bucket = lower("sagemaker-studio-${local.account_id}-${local.region}-${random_string.suffix.result}")
 
   #checkov:skip=CKV2_AWS_61:Lifecycle configuration not required for tooling storage
   #checkov:skip=CKV2_AWS_62:Event notifications not required for tooling storage
   #checkov:skip=CKV_AWS_144:Cross-region replication not required for tooling storage
+  #checkov:skip=CKV_AWS_21:Versioning not required for tooling storage since data lakes will be stored
+  #checkov:skip=CKV_AWS_18:Access logging intentionally disabled; logging into the same bucket causes recursive logging and self-logging is not a supported service standard
 
   tags = merge(var.tags, {
     Purpose = "SageMaker Unified Studio Domain Storage"
@@ -271,21 +290,6 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "domain" {
       kms_master_key_id = var.kms_key_identifier
     }
   }
-}
-
-resource "aws_s3_bucket_versioning" "domain" {
-  count  = var.s3_bucket_name == null ? 1 : 0
-  bucket = aws_s3_bucket.domain[0].id
-  versioning_configuration {
-    status = "Enabled"
-  }
-}
-
-resource "aws_s3_bucket_logging" "domain" {
-  count         = var.s3_bucket_name == null ? 1 : 0
-  bucket        = aws_s3_bucket.domain[0].id
-  target_bucket = aws_s3_bucket.domain[0].id
-  target_prefix = "access-logs/"
 }
 
 resource "aws_s3_bucket_public_access_block" "domain" {

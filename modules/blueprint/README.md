@@ -13,25 +13,24 @@ This module configures a single environment blueprint for an Amazon SageMaker Un
 - Validates that subnets belong to the specified VPC
 - Validates that required IAM roles exist before applying
 
-## Submodules
+## Prerequisite: bootstrap IAM roles
 
-### `bootstrap`
-
-Creates the foundational IAM roles and Lake Formation settings required before any blueprint can be configured:
+Before configuring any blueprint, the foundational IAM roles must exist. These are
+created by the standalone [`blueprint-bootstrap`](../blueprint-bootstrap) submodule:
 
 - `AmazonSageMakerProvisioning` IAM role
 - `AmazonSageMakerManageAccess` IAM role
-- Lake Formation data lake admin settings
-- Custom Redshift secret access policy
+- Optional custom Redshift secret access policy
 
-The bootstrap submodule should be invoked once per domain, before configuring any blueprints.
+The `blueprint-bootstrap` submodule should be invoked once per domain, before
+configuring any blueprints. (The root domain module invokes it automatically.)
 
 ## Usage
 
 ```hcl
 # First, bootstrap IAM roles (once per domain)
 module "bootstrap" {
-  source    = "./modules/blueprint/bootstrap"
+  source    = "./modules/blueprint-bootstrap"
   domain_id = module.domain.domain_id
 }
 
@@ -54,16 +53,16 @@ module "blueprints" {
 
 | Name | Version |
 |------|---------|
-| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.5 |
-| <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 6.37.0 |
-| <a name="requirement_awscc"></a> [awscc](#requirement\_awscc) | >= 1.76.0 |
+| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.7 |
+| <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 6.51.0 |
+| <a name="requirement_awscc"></a> [awscc](#requirement\_awscc) | >= 1.89.0 |
 
 ## Providers
 
 | Name | Version |
 |------|---------|
-| <a name="provider_aws"></a> [aws](#provider\_aws) | >= 6.37.0 |
-| <a name="provider_awscc"></a> [awscc](#provider\_awscc) | >= 1.76.0 |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | >= 6.51.0 |
+| <a name="provider_awscc"></a> [awscc](#provider\_awscc) | >= 1.89.0 |
 | <a name="provider_terraform"></a> [terraform](#provider\_terraform) | n/a |
 | <a name="provider_time"></a> [time](#provider\_time) | n/a |
 
@@ -76,7 +75,6 @@ No modules.
 | Name | Type |
 |------|------|
 | [aws_datazone_environment_blueprint_configuration.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/datazone_environment_blueprint_configuration) | resource |
-| [awscc_datazone_environment_blueprint_configuration.this](https://registry.terraform.io/providers/hashicorp/awscc/latest/docs/resources/datazone_environment_blueprint_configuration) | resource |
 | [awscc_datazone_policy_grant.this](https://registry.terraform.io/providers/hashicorp/awscc/latest/docs/resources/datazone_policy_grant) | resource |
 | [terraform_data.manage_access_role_validation](https://registry.terraform.io/providers/hashicorp/terraform/latest/docs/resources/data) | resource |
 | [terraform_data.provisioning_role_validation](https://registry.terraform.io/providers/hashicorp/terraform/latest/docs/resources/data) | resource |

@@ -1,15 +1,15 @@
 <!-- BEGIN_TF_DOCS -->
-# SageMaker Unified Studio Domain Module
+# IaC Module for Amazon Sagemaker Unified Studio
 
 This is the root module for deploying an Amazon SageMaker Unified Studio domain using Terraform. It handles the core infrastructure that every deployment needs.
 
 ## What This Module Creates
 
-- A **SageMaker Unified Studio (V2) domain** backed by AWS DataZone
+- A **SageMaker Unified Studio (V2) domain** backed by Amazon DataZone
 - **IAM roles** — domain execution, domain service, query execution, provisioning, and manage access roles (auto-created unless you bring your own)
 - The **Tooling blueprint** — enabled and configured with VPC, subnet, and S3 parameters
 - An **S3 bucket** for tooling environment storage (optional — skipped if you provide an existing bucket name)
-- **Model governance resources** — a project profile and project used to govern Bedrock generative AI models
+- **Model governance resources** (optional) — a project profile and project used to govern Bedrock generative AI models
 
 Role creation follows a 3-tier resolution: user-provided ARN → pre-existing role discovered in AWS → Terraform-managed role. This means the module is safe to run in accounts that already have the standard SageMaker Unified Studio roles.
 
@@ -20,12 +20,13 @@ This module is designed to work alongside several sub-modules that handle specif
 | Module | Path | Purpose |
 |---|---|---|
 | Blueprint | `modules/blueprint` | Enable an environment blueprint on a domain |
+| Blueprint Bootstrap | `modules/blueprint-bootstrap` | Create the Provisioning and ManageAccess IAM roles required to enable blueprints on a domain |
 | Project Profile | `modules/project-profile` | Compose blueprints into a deployable project profile |
+| Default Project Profile | `modules/default-project-profile` | Enable the ToolingLite, S3Bucket, and S3TableCatalog blueprints and create the Default Project Profile used for bring-your-own-role projects |
 | Project | `modules/project` | Create a project from a project profile |
-| Policy Grant | `modules/policy-grant` | Manage DataZone policy grants |
-| Metadata Form | `modules/metadata_form` | Create metadata forms |
-| Organization | `modules/organization` | Manage domain organizational units |
-| Resource Sharing | `modules/resource-sharing` | Configure cross-account resource sharing |
+| Project Membership | `modules/project-membership` | Add owner and contributor principals (SSO users/groups, IAM users, IAM roles) to a project |
+| Domain Management Portal | `modules/domain-management-portal` | Create the admin project that enables the domain management portal |
+| Policy Grant | `modules/policy-grant-create-project` | Grant the `CREATE_PROJECT` policy on a domain |
 
 ## Quick Start
 
@@ -76,8 +77,8 @@ If you skip the first step, the destroy will fail on the S3 bucket resource. Sim
 | Name | Version |
 |------|---------|
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.7 |
-| <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 6.37.0 |
-| <a name="requirement_awscc"></a> [awscc](#requirement\_awscc) | >= 1.76.0 |
+| <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 6.51.0 |
+| <a name="requirement_awscc"></a> [awscc](#requirement\_awscc) | >= 1.89.0 |
 | <a name="requirement_random"></a> [random](#requirement\_random) | >= 3.8.1 |
 | <a name="requirement_time"></a> [time](#requirement\_time) | >= 0.13.1 |
 
@@ -85,15 +86,15 @@ If you skip the first step, the destroy will fail on the S3 bucket resource. Sim
 
 | Name | Version |
 |------|---------|
-| <a name="provider_aws"></a> [aws](#provider\_aws) | >= 6.37.0 |
-| <a name="provider_awscc"></a> [awscc](#provider\_awscc) | >= 1.76.0 |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | >= 6.51.0 |
+| <a name="provider_awscc"></a> [awscc](#provider\_awscc) | >= 1.89.0 |
 | <a name="provider_random"></a> [random](#provider\_random) | >= 3.8.1 |
 
 ## Modules
 
 | Name | Source | Version |
 |------|--------|---------|
-| <a name="module_bootstrap"></a> [bootstrap](#module\_bootstrap) | ./modules/blueprint/bootstrap | n/a |
+| <a name="module_bootstrap"></a> [bootstrap](#module\_bootstrap) | ./modules/blueprint-bootstrap | n/a |
 | <a name="module_tooling_blueprint"></a> [tooling\_blueprint](#module\_tooling\_blueprint) | ./modules/blueprint | n/a |
 
 ## Resources
@@ -108,13 +109,11 @@ If you skip the first step, the destroy will fail on the S3 bucket resource. Sim
 | [aws_iam_role_policy_attachment.domain_service_policy](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
 | [aws_iam_role_policy_attachment.query_execution_policy](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
 | [aws_s3_bucket.domain](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket) | resource |
-| [aws_s3_bucket_logging.domain](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket_logging) | resource |
 | [aws_s3_bucket_public_access_block.domain](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket_public_access_block) | resource |
 | [aws_s3_bucket_server_side_encryption_configuration.domain](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket_server_side_encryption_configuration) | resource |
-| [aws_s3_bucket_versioning.domain](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/s3_bucket_versioning) | resource |
 | [awscc_datazone_project.model_governance_project](https://registry.terraform.io/providers/hashicorp/awscc/latest/docs/resources/datazone_project) | resource |
 | [awscc_datazone_project_profile.model_governance_project_profile](https://registry.terraform.io/providers/hashicorp/awscc/latest/docs/resources/datazone_project_profile) | resource |
-| [random_string.role_name_suffix](https://registry.terraform.io/providers/hashicorp/random/latest/docs/resources/string) | resource |
+| [random_string.suffix](https://registry.terraform.io/providers/hashicorp/random/latest/docs/resources/string) | resource |
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
 | [aws_datazone_domain.main](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/datazone_domain) | data source |
 | [aws_iam_roles.domain_execution_role](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/iam_roles) | data source |

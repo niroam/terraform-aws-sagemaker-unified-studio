@@ -27,10 +27,18 @@ This example aims to closely mirror the [AWS Console quick-setup experience](htt
 
 - Deploys a basic **project** using the first available project profile from the ones created above
 
+### Policy Grant Module
+
+- Creates a `CREATE_PROJECT_FROM_PROJECT_PROFILE` **policy grant** so users can create projects from the enabled project profiles. In this quick-setup, the grants are scoped to all users in the domain
+
+### Project Membership Module
+
+- Wires up **project memberships** from the `project_owners` and `project_contributors` variables. Each principal set accepts any combination of SSO users, SSO groups, IAM users, and IAM roles. Owners are granted `PROJECT_OWNER`, contributors `PROJECT_CONTRIBUTOR`.
+
 ## Prerequisites
 
 1. **AWS CLI** configured with appropriate permissions
-2. **Terraform** >= 1.5 installed
+2. **Terraform** >= 1.7 installed
 3. **AWS Account** with SageMaker Unified Studio available in your region
 
 ## Quick Start
@@ -56,6 +64,8 @@ This example is intended as a reference implementation. For production use cases
 | Blueprint | `../../modules/blueprint` | Enable a single environment blueprint on a domain |
 | Project Profile | `../../modules/project-profile` | Compose blueprints into a deployable project profile |
 | Project | `../../modules/project` | Create a project from a project profile |
+| Policy Grant (create project) | `../../modules/policy-grant-create-project` | Grant `CREATE_PROJECT_FROM_PROJECT_PROFILE` on project profiles |
+| Project Membership | `../../modules/project-membership` | Add an owner or contributor member to a project |
 
 For example, if you only need SQL Analytics you can invoke the domain module, enable just the relevant blueprints, and create a single project profile — no need to deploy the full quick-setup.
 
@@ -65,7 +75,7 @@ For example, if you only need SQL Analytics you can invoke the domain module, en
 
 The `awscc_datazone_policy_grant` resource has a known issue where updating a policy grant that shares the same domain unit and principal as an existing grant will successfully replace the policy content but then return an `AlreadyExists` error. One policy grant is used to grant access to multiple project profiles. We are actively working with the service team to resolve this behavior.
 
-**Workaround**: Remove any existing CREATE\_PROJECT\_FROM\_PROJECT\_PROFILE policy grants that share the same domain unit and principal before running the `policy-grant/create_project` module. You can do this via the AWS Console or CLI:
+**Workaround**: Remove any existing CREATE\_PROJECT\_FROM\_PROJECT\_PROFILE policy grants that share the same domain unit and principal before running the `policy-grant-create-project` module. You can do this via the AWS Console or CLI:
 
 ```bash
 aws datazone delete-policy-grant \
@@ -83,9 +93,8 @@ Then re-run `terraform apply` to recreate the grants cleanly.
 | Name | Version |
 |------|---------|
 | <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.7 |
-| <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 6.37.0 |
-| <a name="requirement_awscc"></a> [awscc](#requirement\_awscc) | >= 1.76.0 |
-| <a name="requirement_null"></a> [null](#requirement\_null) | >= 3.2.4 |
+| <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 6.51.0 |
+| <a name="requirement_awscc"></a> [awscc](#requirement\_awscc) | >= 1.89.0 |
 | <a name="requirement_random"></a> [random](#requirement\_random) | >= 3.8.1 |
 | <a name="requirement_time"></a> [time](#requirement\_time) | >= 0.13.1 |
 
@@ -93,8 +102,7 @@ Then re-run `terraform apply` to recreate the grants cleanly.
 
 | Name | Version |
 |------|---------|
-| <a name="provider_aws"></a> [aws](#provider\_aws) | >= 6.37.0 |
-| <a name="provider_awscc"></a> [awscc](#provider\_awscc) | >= 1.76.0 |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | >= 6.51.0 |
 | <a name="provider_random"></a> [random](#provider\_random) | >= 3.8.1 |
 
 ## Modules
@@ -103,18 +111,17 @@ Then re-run `terraform apply` to recreate the grants cleanly.
 |------|--------|---------|
 | <a name="module_all_capabilities_project_profile"></a> [all\_capabilities\_project\_profile](#module\_all\_capabilities\_project\_profile) | ../../modules/project-profile | n/a |
 | <a name="module_blueprints"></a> [blueprints](#module\_blueprints) | ../../modules/blueprint | n/a |
-| <a name="module_create_project_from_project_profile_grant"></a> [create\_project\_from\_project\_profile\_grant](#module\_create\_project\_from\_project\_profile\_grant) | ../../modules/policy-grant/create_project | n/a |
+| <a name="module_create_project_from_project_profile_grant"></a> [create\_project\_from\_project\_profile\_grant](#module\_create\_project\_from\_project\_profile\_grant) | ../../modules/policy-grant-create-project | n/a |
 | <a name="module_domain"></a> [domain](#module\_domain) | ../.. | n/a |
 | <a name="module_generative_ai_project_profile"></a> [generative\_ai\_project\_profile](#module\_generative\_ai\_project\_profile) | ../../modules/project-profile | n/a |
 | <a name="module_project"></a> [project](#module\_project) | ../../modules/project | n/a |
+| <a name="module_project_membership"></a> [project\_membership](#module\_project\_membership) | ../../modules/project-membership | n/a |
 | <a name="module_sql_analytics_project_profile"></a> [sql\_analytics\_project\_profile](#module\_sql\_analytics\_project\_profile) | ../../modules/project-profile | n/a |
 
 ## Resources
 
 | Name | Type |
 |------|------|
-| [aws_datazone_user_profile.sso_users](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/datazone_user_profile) | resource |
-| [awscc_datazone_project_membership.project_membership](https://registry.terraform.io/providers/hashicorp/awscc/latest/docs/resources/datazone_project_membership) | resource |
 | [random_id.project_suffix](https://registry.terraform.io/providers/hashicorp/random/latest/docs/resources/id) | resource |
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
 | [aws_region.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/region) | data source |
@@ -133,13 +140,12 @@ Then re-run `terraform apply` to recreate the grants cleanly.
 | <a name="input_enable_sql_analytics"></a> [enable\_sql\_analytics](#input\_enable\_sql\_analytics) | Enable the SQL analytics default project profile. Enabling this will create the project profile and enable the selected blueprints. | `bool` | `true` | no |
 | <a name="input_enable_sso"></a> [enable\_sso](#input\_enable\_sso) | Enable single sign on (SSO) using the default IAM Identity Center instance for the region | `bool` | `false` | no |
 | <a name="input_environment"></a> [environment](#input\_environment) | Environment name (e.g., dev, staging, prod) | `string` | `"test"` | no |
-| <a name="input_model_consumption_role_arn"></a> [model\_consumption\_role\_arn](#input\_model\_consumption\_role\_arn) | ARN of existing AmazonDataZoneBedrockFMConsumptionRole. If null, auto-created by the domain module. | `string` | `null` | no |
-| <a name="input_model_management_role_arn"></a> [model\_management\_role\_arn](#input\_model\_management\_role\_arn) | ARN of existing AmazonDataZoneBedrockModelManagementRole. If null, auto-created by the domain module. | `string` | `null` | no |
 | <a name="input_owner"></a> [owner](#input\_owner) | Owner of the domain (for tagging purposes) | `string` | `"terraform-quick-setup"` | no |
+| <a name="input_project_contributors"></a> [project\_contributors](#input\_project\_contributors) | Principals to add to the created project as PROJECT\_CONTRIBUTOR. | <pre>object({<br/>    sso_users  = optional(list(string), [])<br/>    sso_groups = optional(list(string), [])<br/>    iam_users  = optional(list(string), [])<br/>    iam_roles  = optional(list(string), [])<br/>  })</pre> | `{}` | no |
 | <a name="input_project_description"></a> [project\_description](#input\_project\_description) | Description of the project | `string` | `"Quick-setup project created with Terraform for SageMaker Unified Studio"` | no |
 | <a name="input_project_name"></a> [project\_name](#input\_project\_name) | Name of the project to create | `string` | `"terraform-quick-setup-project"` | no |
+| <a name="input_project_owners"></a> [project\_owners](#input\_project\_owners) | Principals to add to the created project as PROJECT\_OWNER. | <pre>object({<br/>    sso_users  = optional(list(string), [])<br/>    sso_groups = optional(list(string), [])<br/>    iam_users  = optional(list(string), [])<br/>    iam_roles  = optional(list(string), [])<br/>  })</pre> | `{}` | no |
 | <a name="input_s3_bucket_name"></a> [s3\_bucket\_name](#input\_s3\_bucket\_name) | Existing S3 bucket name for Tooling blueprint storage. If null, a dedicated bucket is created by the domain module. | `string` | `null` | no |
-| <a name="input_sso_users"></a> [sso\_users](#input\_sso\_users) | A list of SSO user identifiers to add as members to the created domain and project | `list(string)` | `[]` | no |
 | <a name="input_subnet_ids"></a> [subnet\_ids](#input\_subnet\_ids) | Subnet IDs for blueprint regional parameters. If null, subnets from the default VPC are used. | `list(string)` | `null` | no |
 | <a name="input_tags"></a> [tags](#input\_tags) | Additional tags to apply to all resources | `map(string)` | `{}` | no |
 | <a name="input_user_role_policy_arns"></a> [user\_role\_policy\_arns](#input\_user\_role\_policy\_arns) | List of IAM policy ARNs to apply as user role policies on the Tooling blueprint | `list(string)` | `null` | no |

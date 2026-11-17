@@ -32,14 +32,6 @@ override_data {
   }
 }
 
-override_data {
-  target = data.aws_iam_roles.provisioning_role
-  values = {
-    arns  = []
-    names = []
-  }
-}
-
 run "domain_no_roles_provided" {
   command = plan
   module {
@@ -180,7 +172,7 @@ run "blueprint_no_roles_provided" {
   }
 
   module {
-    source = "./modules/blueprint/bootstrap"
+    source = "./modules/blueprint-bootstrap"
   }
 
   variables {
@@ -251,7 +243,7 @@ run "blueprint_user_provides_both_roles" {
   }
 
   module {
-    source = "./modules/blueprint/bootstrap"
+    source = "./modules/blueprint-bootstrap"
   }
 
   variables {
