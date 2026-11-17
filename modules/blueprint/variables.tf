@@ -30,7 +30,7 @@ variable "blueprint_name" {
 }
 
 variable "domain_unit_ids" {
-  description = "A list of domain unit IDs to grant access to the blueprint. If not specified, the default root domain unit of the domain will be used."
+  description = "A list of domain unit IDs to grant access to the blueprint. If not specified, the default root domain unit of the domain will be used. For cross-account deployments where the domain lives in a different account, you must provide this explicitly since the data lookup cannot reach the domain account."
   type        = list(string)
   default     = []
 }
@@ -107,4 +107,22 @@ variable "tags" {
   description = "Tags to apply to all resources created by this module"
   type        = map(string)
   default     = {}
+}
+
+variable "create_policy_grant" {
+  description = "Whether to create the CREATE_ENVIRONMENT_FROM_BLUEPRINT policy grant. Set to false for cross-account deployments where the policy grant must be created separately using the domain account's provider."
+  type        = bool
+  default     = true
+}
+
+variable "skip_subnet_validation" {
+  description = "Skip the subnet-in-VPC validation data lookup. Set to true when subnet IDs are not known at plan time (e.g., when the VPC is created in the same apply)."
+  type        = bool
+  default     = false
+}
+
+variable "environment_blueprint_id" {
+  description = "Pre-resolved environment blueprint ID. If provided, skips the data lookup (which requires domain-account credentials). Required for cross-account deployments where the blueprint module runs with a different account's provider."
+  type        = string
+  default     = null
 }

@@ -10,5 +10,9 @@ terraform {
       source  = "hashicorp/awscc"
       version = ">= 1.76.0"
     }
+    time = {
+      source  = "hashicorp/time"
+      version = ">= 0.13.1"
+    }
   }
 }

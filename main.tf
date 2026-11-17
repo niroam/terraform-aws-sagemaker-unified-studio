@@ -323,7 +323,33 @@ module "tooling_blueprint" {
 
   manage_access_role_arn = local.manage_access_role_arn
   provisioning_role_arn  = local.provisioning_role_arn
+  skip_subnet_validation = var.skip_subnet_validation
   tags                   = var.tags
+}
+
+#####################################################################################
+# Amazon Q / AI Assistant Enablement (SSM Parameters)
+# These parameters enable the AI assistant (Amazon Q + SageMaker Data Agent)
+# in the Query Editor and other tools within the domain.
+#####################################################################################
+
+resource "aws_ssm_parameter" "q_domain" {
+  name  = "/amazon/datazone/q/${aws_datazone_domain.main.id}"
+  type  = "String"
+  value = jsonencode({
+    domainId = aws_datazone_domain.main.id
+    region   = local.region
+  })
+
+  tags = var.tags
+}
+
+resource "aws_ssm_parameter" "q_enabled" {
+  name  = "/amazon/datazone/q/${aws_datazone_domain.main.id}/q-enabled"
+  type  = "String"
+  value = "true"
+
+  tags = var.tags
 }
 
 # Deploy hidden project and project profile used to govern/enable bedrock models
