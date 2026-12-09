@@ -37,9 +37,10 @@ resource "terraform_data" "blueprint_dependencies" {
 # Without this check, a project profile could reference an unconfigured blueprint,
 # causing environment creation failures at project time.
 #
-# Only blueprints built in THIS account are checked. A blueprint built in another
-# (child) account has its configuration in that account, which this account's provider
-# cannot see, and the blueprint module that created it has already proven it exists.
+# Only lines WITHOUT an account_id are checked; those are built in this account.
+# A line with an account_id is built in that (child) account, whose configuration this
+# account's provider cannot see; the blueprint module that created it has already proven
+# it exists. The rule reads only the configuration, so the set of checks is known at plan.
 #
 # depends_on on the terraform_data marker defers this read until after the
 # blueprint module resources have been applied.
@@ -50,7 +51,7 @@ data "awscc_datazone_environment_blueprint_configuration" "this" {
 
 locals {
   account_id = data.aws_caller_identity.current.account_id
-  region     = data.aws_region.current.id
+  region     = data.aws_region.current.region
 
   # Account each environment is built in: the entry's account_id, or this account.
   # Tooling can be given an entry in var.blueprints to choose its account.
@@ -79,10 +80,10 @@ locals {
     }
   )
 
-  # Blueprints built in this account. Only these can be checked from here.
+  # Lines checked from here: those with no account_id (built in this account).
   validated_blueprint_ids = {
     for name, id in local.blueprint_ids : name => id
-    if(name == "Tooling" ? local.tooling_account_id : coalesce(var.blueprints[name].account_id, local.account_id)) == local.account_id
+    if try(var.blueprints[name].account_id, null) == null
   }
 
   # Non-tooling blueprints, ordered to match how Amazon DataZone stores and returns
