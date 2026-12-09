@@ -38,9 +38,10 @@ resource "terraform_data" "blueprint_dependencies" {
 # causing environment creation failures at project time.
 #
 # Only lines WITHOUT an account_id are checked; those are built in this account.
-# A line with an account_id is built in that (child) account, whose configuration this
-# account's provider cannot see; the blueprint module that created it has already proven
-# it exists. The rule reads only the configuration, so the set of checks is known at plan.
+# A line with an account_id is built in that (child) account. Its configuration lives
+# there, and this account's provider cannot read it, so the line is NOT checked. The
+# caller must make sure the blueprint module ran in that account for that blueprint.
+# The rule reads only the configuration, so the set of checks is known at plan time.
 #
 # depends_on on the terraform_data marker defers this read until after the
 # blueprint module resources have been applied.
@@ -51,7 +52,7 @@ data "awscc_datazone_environment_blueprint_configuration" "this" {
 
 locals {
   account_id = data.aws_caller_identity.current.account_id
-  region     = data.aws_region.current.region
+  region     = data.aws_region.current.id
 
   # Account each environment is built in: the entry's account_id, or this account.
   # Tooling can be given an entry in var.blueprints to choose its account.
