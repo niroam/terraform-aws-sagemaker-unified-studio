@@ -37,13 +37,14 @@ resource "terraform_data" "blueprint_dependencies" {
 # Without this check, a project profile could reference an unconfigured blueprint,
 # causing environment creation failures at project time.
 #
-# Skipped for cross-account deployments (skip_blueprint_validation) where configs in
-# associated accounts are not visible from the domain account's provider.
+# Only blueprints built in THIS account are checked. A blueprint built in another
+# (child) account has its configuration in that account, which this account's provider
+# cannot see, and the blueprint module that created it has already proven it exists.
 #
 # depends_on on the terraform_data marker defers this read until after the
 # blueprint module resources have been applied.
 data "awscc_datazone_environment_blueprint_configuration" "this" {
-  for_each = var.skip_blueprint_validation ? {} : local.blueprint_ids
+  for_each = local.validated_blueprint_ids
   id       = "${var.domain_id}|${each.value}${join("", var.blueprint_dependencies) == "" ? "" : ""}"
 }
 
@@ -51,8 +52,9 @@ locals {
   account_id = data.aws_caller_identity.current.account_id
   region     = data.aws_region.current.id
 
-  # Tooling account: explicit override > current account (multi-account: domain account)
-  tooling_account_id = var.tooling_account_id != null ? var.tooling_account_id : local.account_id
+  # Account each environment is built in: the entry's account_id, or this account.
+  # Tooling can be given an entry in var.blueprints to choose its account.
+  tooling_account_id = try(var.blueprints["Tooling"].account_id, null) != null ? var.blueprints["Tooling"].account_id : local.account_id
 
   # The managed blueprint NAME to look up for each entry. The map key is always the
   # environment configuration name; the blueprint is always taken from `blueprint`.
@@ -76,6 +78,12 @@ locals {
       if name != "Tooling"
     }
   )
+
+  # Blueprints built in this account. Only these can be checked from here.
+  validated_blueprint_ids = {
+    for name, id in local.blueprint_ids : name => id
+    if(name == "Tooling" ? local.tooling_account_id : coalesce(var.blueprints[name].account_id, local.account_id)) == local.account_id
+  }
 
   # Non-tooling blueprints, ordered to match how Amazon DataZone stores and returns
   # environment configurations: ON_CREATE (deployment_order 1) before ON_DEMAND, each
@@ -127,23 +135,6 @@ locals {
         ] : null
       }
     }],
-    # Additional Tooling entries for associated accounts (multi-account).
-    # These are ON_CREATE (deployment_order 1) and sit between the primary Tooling
-    # entry and the other blueprints so DataZone's ordering is preserved.
-    [for acct_id in sort(var.additional_tooling_accounts) : {
-      name                     = "Tooling-${acct_id}"
-      environment_blueprint_id = local.blueprint_ids["Tooling"]
-      description              = "Tooling for associated account ${acct_id}"
-      deployment_mode          = "ON_CREATE"
-      deployment_order         = 1
-      aws_account = {
-        aws_account_id = acct_id
-      }
-      aws_region = {
-        region_name = local.region
-      }
-      configuration_parameters = null
-    }],
     # Other blueprints — ON_CREATE gets deployment_order 1, ON_DEMAND has none
     [for name in local.non_tooling_names : {
       name                     = name
@@ -183,16 +174,17 @@ resource "awscc_datazone_project_profile" "this" {
 
   lifecycle {
     precondition {
-      condition     = var.skip_blueprint_validation || contains(try(data.awscc_datazone_environment_blueprint_configuration.this["Tooling"].enabled_regions, []), local.region)
+      condition     = !contains(keys(local.validated_blueprint_ids), "Tooling") || contains(data.awscc_datazone_environment_blueprint_configuration.this["Tooling"].enabled_regions, local.region)
       error_message = "Tooling blueprint is not configured for this domain in the current region (${local.region}). Enable the Tooling blueprint before creating a project profile."
     }
 
     precondition {
-      condition = var.skip_blueprint_validation || alltrue([
+      condition = alltrue([
         for name in local.non_tooling_names :
-        length(try(data.awscc_datazone_environment_blueprint_configuration.this[name].enabled_regions, [])) > 0
+        length(data.awscc_datazone_environment_blueprint_configuration.this[name].enabled_regions) > 0
+        if contains(keys(local.validated_blueprint_ids), name)
       ])
-      error_message = "One or more blueprints are not configured for this domain. Ensure all blueprints in var.blueprints are enabled via the blueprint module before creating a project profile."
+      error_message = "One or more blueprints are not configured for this domain. Ensure all blueprints in var.blueprints that are built in this account are enabled via the blueprint module before creating a project profile."
     }
   }
 }
