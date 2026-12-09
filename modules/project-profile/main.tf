@@ -52,7 +52,7 @@ data "awscc_datazone_environment_blueprint_configuration" "this" {
 
 locals {
   account_id = data.aws_caller_identity.current.account_id
-  region     = data.aws_region.current.id
+  region     = data.aws_region.current.region
 
   # Account each environment is built in: the entry's account_id, or this account.
   # Tooling can be given an entry in var.blueprints to choose its account.
