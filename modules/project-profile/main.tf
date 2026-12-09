@@ -37,16 +37,26 @@ resource "terraform_data" "blueprint_dependencies" {
 # Without this check, a project profile could reference an unconfigured blueprint,
 # causing environment creation failures at project time.
 #
+# Only lines WITHOUT an account_id are checked; those are built in this account.
+# A line with an account_id is built in that (child) account. Its configuration lives
+# there, and this account's provider cannot read it, so the line is NOT checked. The
+# caller must make sure the blueprint module ran in that account for that blueprint.
+# The rule reads only the configuration, so the set of checks is known at plan time.
+#
 # depends_on on the terraform_data marker defers this read until after the
 # blueprint module resources have been applied.
 data "awscc_datazone_environment_blueprint_configuration" "this" {
-  for_each = local.blueprint_ids
+  for_each = local.validated_blueprint_ids
   id       = "${var.domain_id}|${each.value}${join("", var.blueprint_dependencies) == "" ? "" : ""}"
 }
 
 locals {
   account_id = data.aws_caller_identity.current.account_id
   region     = data.aws_region.current.id
+
+  # Account each environment is built in: the entry's account_id, or this account.
+  # Tooling can be given an entry in var.blueprints to choose its account.
+  tooling_account_id = try(var.blueprints["Tooling"].account_id, null) != null ? var.blueprints["Tooling"].account_id : local.account_id
 
   # The managed blueprint NAME to look up for each entry. The map key is always the
   # environment configuration name; the blueprint is always taken from `blueprint`.
@@ -70,6 +80,12 @@ locals {
       if name != "Tooling"
     }
   )
+
+  # Lines checked from here: those with no account_id (built in this account).
+  validated_blueprint_ids = {
+    for name, id in local.blueprint_ids : name => id
+    if try(var.blueprints[name].account_id, null) == null
+  }
 
   # Non-tooling blueprints, ordered to match how Amazon DataZone stores and returns
   # environment configurations: ON_CREATE (deployment_order 1) before ON_DEMAND, each
@@ -99,7 +115,7 @@ locals {
       deployment_mode  = "ON_CREATE"
       deployment_order = 0
       aws_account = {
-        aws_account_id = local.account_id
+        aws_account_id = local.tooling_account_id
       }
       aws_region = {
         region_name = local.region
@@ -129,7 +145,7 @@ locals {
       deployment_mode          = var.blueprints[name].deployment_mode
       deployment_order         = var.blueprints[name].deployment_mode == "ON_CREATE" ? 1 : null
       aws_account = {
-        aws_account_id = local.account_id
+        aws_account_id = var.blueprints[name].account_id != null ? var.blueprints[name].account_id : local.account_id
       }
       aws_region = {
         region_name = var.blueprints[name].region != null ? var.blueprints[name].region : local.region
@@ -160,7 +176,7 @@ resource "awscc_datazone_project_profile" "this" {
 
   lifecycle {
     precondition {
-      condition     = contains(data.awscc_datazone_environment_blueprint_configuration.this["Tooling"].enabled_regions, local.region)
+      condition     = !contains(keys(local.validated_blueprint_ids), "Tooling") || contains(data.awscc_datazone_environment_blueprint_configuration.this["Tooling"].enabled_regions, local.region)
       error_message = "Tooling blueprint is not configured for this domain in the current region (${local.region}). Enable the Tooling blueprint before creating a project profile."
     }
 
@@ -168,8 +184,9 @@ resource "awscc_datazone_project_profile" "this" {
       condition = alltrue([
         for name in local.non_tooling_names :
         length(data.awscc_datazone_environment_blueprint_configuration.this[name].enabled_regions) > 0
+        if contains(keys(local.validated_blueprint_ids), name)
       ])
-      error_message = "One or more blueprints are not configured for this domain. Ensure all blueprints in var.blueprints are enabled via the blueprint module before creating a project profile."
+      error_message = "One or more blueprints are not configured for this domain. Ensure all blueprints in var.blueprints that are built in this account are enabled via the blueprint module before creating a project profile."
     }
   }
 }
