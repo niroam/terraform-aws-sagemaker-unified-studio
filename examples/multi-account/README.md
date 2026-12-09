@@ -54,10 +54,10 @@ Account C (Consumer)
 
 | Name | Version |
 |------|---------|
-| <a name="provider_aws.account_a"></a> [aws.account\_a](#provider\_aws.account\_a) | 6.73.0 |
-| <a name="provider_aws.account_b"></a> [aws.account\_b](#provider\_aws.account\_b) | 6.73.0 |
-| <a name="provider_aws.account_c"></a> [aws.account\_c](#provider\_aws.account\_c) | 6.73.0 |
-| <a name="provider_random"></a> [random](#provider\_random) | 3.9.1 |
+| <a name="provider_aws.account_a"></a> [aws.account\_a](#provider\_aws.account\_a) | >= 6.37.0 |
+| <a name="provider_aws.account_b"></a> [aws.account\_b](#provider\_aws.account\_b) | >= 6.37.0 |
+| <a name="provider_aws.account_c"></a> [aws.account\_c](#provider\_aws.account\_c) | >= 6.37.0 |
+| <a name="provider_random"></a> [random](#provider\_random) | >= 3.8.1 |
 
 ## Modules
 
