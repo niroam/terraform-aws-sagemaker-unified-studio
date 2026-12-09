@@ -18,6 +18,7 @@
 data "aws_region" "current" {}
 
 data "aws_availability_zones" "available" {
+  #checkov:skip=CKV_AWS_394:Example only. Picks the first zones in the region; pass var.availability_zones to pin them
   state = "available"
 }
 
@@ -51,6 +52,7 @@ locals {
 #####################################################################################
 
 resource "aws_vpc" "this" {
+  #checkov:skip=CKV2_AWS_11:Example network. Flow logs add a log group, an IAM role and cost; add them for production
   cidr_block           = var.vpc_cidr
   enable_dns_support   = true
   enable_dns_hostnames = true
@@ -185,11 +187,22 @@ resource "aws_vpc_endpoint" "s3" {
   })
 }
 
+# Lock down the VPC's default security group: no inbound or outbound rules.
+# Nothing in this example uses it; anything that needs traffic gets its own group.
+resource "aws_default_security_group" "this" {
+  vpc_id = aws_vpc.this.id
+
+  tags = merge(local.common_tags, {
+    Name = "${var.name_prefix}DefaultSG-restricted"
+  })
+}
+
 #####################################################################################
 # VPC Endpoint Security Group
 #####################################################################################
 
 resource "aws_security_group" "vpc_endpoint" {
+  #checkov:skip=CKV2_AWS_5:Kept to match the console VPC, ready for interface endpoints added later
   name        = "sagemaker-unified-studio-vpc-endpoint"
   description = "Security group for the VPC-endpoints."
   vpc_id      = aws_vpc.this.id

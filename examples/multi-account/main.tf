@@ -185,10 +185,11 @@ module "domain" {
 # references its local bucket, avoiding cross-account S3 access entirely.
 #####################################################################################
 
-#checkov:skip=CKV2_AWS_61:Lifecycle configuration not required for tooling storage
-#checkov:skip=CKV2_AWS_62:Event notifications not required for tooling storage
-#checkov:skip=CKV_AWS_144:Cross-region replication not required for tooling storage
 resource "aws_s3_bucket" "account_b" {
+  #checkov:skip=CKV2_AWS_61:Lifecycle configuration not required for tooling storage
+  #checkov:skip=CKV2_AWS_62:Event notifications not required for tooling storage
+  #checkov:skip=CKV_AWS_144:Cross-region replication not required for tooling storage
+  #checkov:skip=CKV_AWS_145:The example uses SSE-S3 (AES256); use a customer-managed KMS key in production
   provider = aws.account_b
   count    = var.enable_account_b ? 1 : 0
   bucket   = "sagemaker-studio-${var.account_b_id}-${var.aws_region}-${local.domain_suffix}"
@@ -364,10 +365,11 @@ module "cross_account_c" {
   using_organizations = var.using_organizations
 }
 
-#checkov:skip=CKV2_AWS_61:Lifecycle configuration not required for tooling storage
-#checkov:skip=CKV2_AWS_62:Event notifications not required for tooling storage
-#checkov:skip=CKV_AWS_144:Cross-region replication not required for tooling storage
 resource "aws_s3_bucket" "account_c" {
+  #checkov:skip=CKV2_AWS_61:Lifecycle configuration not required for tooling storage
+  #checkov:skip=CKV2_AWS_62:Event notifications not required for tooling storage
+  #checkov:skip=CKV_AWS_144:Cross-region replication not required for tooling storage
+  #checkov:skip=CKV_AWS_145:The example uses SSE-S3 (AES256); use a customer-managed KMS key in production
   provider = aws.account_c
   count    = var.enable_account_c ? 1 : 0
   bucket   = "sagemaker-studio-${var.account_c_id}-${var.aws_region}-${local.domain_suffix}"
