@@ -3,8 +3,10 @@
 #####################################################################################
 
 output "domain_id" {
-  description = "ID of the SageMaker Unified Studio domain that was shared"
+  description = "ID of the SageMaker Unified Studio domain that was shared. Waits for the share to reach the destination account, so destination-account resources that use it run after the share exists."
   value       = data.aws_datazone_domain.main.id
+
+  depends_on = [time_sleep.share_propagation]
 }
 
 output "source_account_id" {
@@ -30,9 +32,13 @@ output "resource_share_name" {
 output "manage_access_role_arn" {
   description = "ARN of the ManageAccess role created in the destination account by the bootstrap submodule"
   value       = module.bootstrap.manage_access_role_arn
+
+  depends_on = [time_sleep.share_propagation]
 }
 
 output "provisioning_role_arn" {
   description = "ARN of the Provisioning role created in the destination account by the bootstrap submodule"
   value       = module.bootstrap.provisioning_role_arn
+
+  depends_on = [time_sleep.share_propagation]
 }

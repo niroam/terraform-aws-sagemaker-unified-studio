@@ -103,25 +103,40 @@ resource "aws_ram_resource_share_accepter" "receiver_accept" {
 
 # Create the SageMakerProvisioning and ManageAccess IAM roles in the
 # destination account so blueprint configurations can reference them when
-# the domain provisions environments cross-account. Lake Formation settings
-# are also configured on the destination account.
+# the domain provisions environments cross-account.
+#
+# No depends_on here on purpose. The roles do not need the share to exist, and a
+# module-level depends_on makes Terraform defer the bootstrap's own lookups whenever
+# anything upstream changes, which then plans a replacement of the roles. Callers are
+# held back until the share has propagated through the role outputs (time_sleep below).
 #
 # The bootstrap submodule only consumes the default `aws` provider; we map
 # our `aws.destination` alias to it so all created resources land in the
 # associated account.
 module "bootstrap" {
-  source = "../blueprint/bootstrap"
+  source = "../blueprint-bootstrap"
 
   providers = {
     aws = aws.destination
   }
 
-  domain_id                = data.aws_datazone_domain.main.id
-  domain_account_id        = data.aws_caller_identity.current.account_id
-  configure_lake_formation = true
+  domain_id         = data.aws_datazone_domain.main.id
+  domain_account_id = data.aws_caller_identity.current.account_id
+
+}
+
+######################################
+# Share propagation wait
+######################################
+
+# The domain share takes a few seconds to reach the destination account.
+# Calls made as the destination account straight away (for example
+# PutEnvironmentBlueprintConfiguration) can fail with "Unauthorized" until it does.
+# Role outputs depend on this wait, so callers are held back automatically.
+resource "time_sleep" "share_propagation" {
+  create_duration = "60s"
 
   depends_on = [
-    aws_ram_resource_share.domain_share,
     aws_ram_resource_association.domain_share_domain_association,
     aws_ram_principal_association.domain_share_principal_association,
     aws_ram_resource_share_accepter.receiver_accept,
