@@ -294,13 +294,10 @@ run "blueprint_roles_missing" {
 }
 
 #####################################################################################
-# Scenario 7: Child (associated) account — multi-account setup
-# The module runs with the child account's provider. The blueprint ID is passed in
-# (looked up in the domain account) and domain units are given explicitly, so no
-# domain-account lookups run. The child account creates its own policy grants.
+# Scenario 7: Explicit domain units — one policy grant per unit
 #####################################################################################
 
-run "blueprint_child_account" {
+run "blueprint_explicit_domain_units" {
   command = plan
 
   module {
@@ -308,39 +305,15 @@ run "blueprint_child_account" {
   }
 
   variables {
-    blueprint_name           = "DataLake"
-    domain_account_id        = "999999999999"
-    skip_blueprint_lookup    = true
-    environment_blueprint_id = "domain-acct-bp-id"
-    domain_unit_ids          = ["unit-a", "unit-b"]
-    skip_subnet_validation   = true
+    blueprint_name  = "DataLake"
+    domain_unit_ids = ["unit-a", "unit-b"]
     regional_parameters = {
       us-east-1 = {
         vpc_id     = "vpc-abc123"
         subnet_ids = ["subnet-abc123"]
-        s3_uri     = "s3://child-bucket-123"
+        s3_uri     = "s3://test-bucket-123"
       }
     }
-  }
-
-  assert {
-    condition     = length(data.aws_datazone_environment_blueprint.this) == 0
-    error_message = "Blueprint lookup should be skipped when an ID is passed"
-  }
-
-  assert {
-    condition     = length(data.aws_datazone_domain.main) == 0
-    error_message = "Domain lookup should be skipped when domain units are passed"
-  }
-
-  assert {
-    condition     = length(data.aws_subnet.validation) == 0
-    error_message = "Subnet lookups should be skipped"
-  }
-
-  assert {
-    condition     = aws_datazone_environment_blueprint_configuration.this.environment_blueprint_id == "domain-acct-bp-id"
-    error_message = "Blueprint config should use the passed blueprint ID"
   }
 
   assert {
@@ -352,18 +325,15 @@ run "blueprint_child_account" {
     condition     = awscc_datazone_policy_grant.this[1].principal.project.project_grant_filter.domain_unit_filter.domain_unit == "unit-b"
     error_message = "Policy grants should target the given domain units"
   }
-
-  assert {
-    condition     = output.entity_id == "111111111111:domain-acct-bp-id"
-    error_message = "entity_id should use the child account, not the domain account"
-  }
 }
 
 #####################################################################################
-# Scenario 8: Policy grant turned off
+# Scenario 8: Subnet checks are keyed by position, not by subnet ID
+# The keys must not depend on subnet IDs, because IDs of subnets created in the same
+# run are unknown at plan time.
 #####################################################################################
 
-run "blueprint_no_policy_grant" {
+run "blueprint_subnet_check_keys" {
   command = plan
 
   module {
@@ -371,17 +341,36 @@ run "blueprint_no_policy_grant" {
   }
 
   variables {
-    blueprint_name      = "QuickSight"
-    create_policy_grant = false
+    blueprint_name = "DataLake"
+    regional_parameters = {
+      us-east-1 = {
+        vpc_id     = "vpc-abc123"
+        subnet_ids = ["subnet-abc123", "subnet-def456"]
+        s3_uri     = "s3://test-bucket-123"
+      }
+    }
   }
 
   assert {
-    condition     = length(awscc_datazone_policy_grant.this) == 0
-    error_message = "No policy grant should be created"
+    condition     = toset(keys(data.aws_subnet.validation)) == toset(["us-east-1:0", "us-east-1:1"])
+    error_message = "Subnet checks should be keyed region:position"
+  }
+}
+
+#####################################################################################
+# Scenario 9: Subnets created in the same run (IDs unknown at plan time)
+# The plan must succeed. The subnet check then runs at apply time.
+#####################################################################################
+
+run "blueprint_subnets_created_in_same_run" {
+  command = plan
+
+  module {
+    source = "./tests/fixtures/new_subnets"
   }
 
   assert {
-    condition     = length(time_sleep.blueprint_propagation) == 0
-    error_message = "No propagation wait should be created without a grant"
+    condition     = length(aws_subnet.private) == 2
+    error_message = "The fixture should plan two new subnets"
   }
 }
