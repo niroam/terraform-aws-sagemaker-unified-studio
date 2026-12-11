@@ -1,12 +1,12 @@
 #####################################################################################
 # Multi-Account SMUS Deployment Variables
 #
-# Account A: Domain account — hosts the SMUS domain, Tooling blueprint, projects
-# Account B: Producer account — Athena/Glue/EMR/Airflow/Redshift capabilities
-# Account C: Consumer account — Athena/Glue/Airflow/SageMaker ML capabilities
+# Account A: Governance (domain) account — hosts the domain, project profiles, projects
+# Account B: Producer account — Tooling and DataLake (Glue, Athena)
+# Account C: Consumer account — Tooling and DataLake (Glue, Athena)
 #
-# VPCs are auto-created in each account using the modules/vpc module,
-# replicating the same VPC the SMUS console wizard creates.
+# VPCs for B and C are created by the example's own folder,
+# modules/multi-account-vpc-example, matching the VPC the SMUS console builds.
 #####################################################################################
 
 variable "aws_region" {
@@ -35,16 +35,6 @@ variable "aws_profile_account_c" {
 }
 
 # --- Account IDs (needed for IAM trust policies and blueprint delegation) ---
-
-variable "account_a_id" {
-  description = "AWS Account ID for the domain account (Account A)"
-  type        = string
-
-  validation {
-    condition     = can(regex("^[0-9]{12}$", var.account_a_id))
-    error_message = "Must be a 12-digit AWS account ID."
-  }
-}
 
 variable "account_b_id" {
   description = "AWS Account ID for the producer account (Account B). Required when enable_account_b = true."

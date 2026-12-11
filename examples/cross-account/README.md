@@ -1,82 +1,30 @@
 <!-- BEGIN_TF_DOCS -->
-# SageMaker Unified Studio Quick-Setup Example
+# SageMaker Unified Studio Cross-Account Example
 
-This example aims to closely mirror the [AWS Console quick-setup experience](https://docs.aws.amazon.com/sagemaker-unified-studio/latest/userguide/quick-setup.html) for Amazon SageMaker Unified Studio as closely as possible using Terraform resources.
+This is the smallest working setup that shares a SageMaker Unified Studio domain with **one other AWS account**. For a fuller setup with two child accounts, blueprints, project profiles and projects, see [`multi-account`](../multi-account).
 
-## What This Example Deploys
+## What it deploys
 
-### Root Module (Domain)
+| Step | Runs as | Module | Creates |
+|---|---|---|---|
+| 1 | Source account | root module (`../..`) | The domain, Tooling blueprint, domain IAM roles, S3 bucket |
+| 2 | Source account | [`cross-account-domain`](../../modules/cross-account-domain) | A RAM share of the domain, shared with the destination account |
+| 3 | Destination account | [`cross-account-child`](../../modules/cross-account-child) | Accepts the share (unless in one AWS Organization), creates the Provisioning and ManageAccess IAM roles, waits for the share |
 
-- A SageMaker Unified Studio **domain** with the **Tooling blueprint** enabled
-- All required **IAM roles** (domain execution, manage access, provisioning)
-- **Model governance resources** (Bedrock model management and consumption roles)
-- An **S3 bucket** for tooling environment storage
+After this, the destination account can turn on blueprints for the domain with [`blueprint`](../../modules/blueprint), using the roles from step 3.
 
-### Blueprint Module
+## Before you start
 
-- Enables the necessary **environment blueprints** based on which capabilities are toggled on (e.g. LakehouseCatalog, MLExperiments, RedshiftServerless, Bedrock blueprints, and more)
+1. Two AWS accounts in the same region, each with an AWS CLI profile.
+2. Copy `terraform.tfvars.example` to `terraform.tfvars` and set `source_profile`, `destination_profile` and `aws_region`.
+3. Set `using_organizations = true` only if both accounts are in one AWS Organization with RAM sharing turned on.
 
-### Project Profile Module
-
-- Creates the three default **project profiles** that mirror the console quick-setup:
-  - **SQL Analytics** — Analyze data in SageMaker Lakehouse using SQL
-  - **Generative AI Application Development** — Build generative AI applications powered by Amazon Bedrock
-  - **All Capabilities** — Full suite including analytics, ML, and generative AI
-
-### Project Module
-
-- Deploys a basic **project** using the first available project profile from the ones created above
-
-## Prerequisites
-
-1. **AWS CLI** configured with appropriate permissions
-2. **Terraform** >= 1.5 installed
-3. **AWS Account** with SageMaker Unified Studio available in your region
-
-## Quick Start
-
-1. Review and update `terraform.tfvars` with your desired configuration (domain name, region, tags, etc.)
-
-2. Initialize and apply:
+## Run it
 
 ```bash
 terraform init
 terraform apply
 ```
-
-By default all three project profiles (SQL Analytics, Generative AI, All Capabilities) are enabled. You can toggle them individually via the `enable_sql_analytics`, `enable_generative_ai`, and `enable_all_capabilities` variables.
-
-## Using the Sub-Modules Independently
-
-This example is intended as a reference implementation. For production use cases, consume the individual sub-modules directly and compose them to fit your needs:
-
-| Module | Path | Purpose |
-|---|---|---|
-| Domain (root) | `../..` | Domain, Tooling blueprint, IAM roles, S3 bucket, model governance |
-| Blueprint | `../../modules/blueprint` | Enable a single environment blueprint on a domain |
-| Project Profile | `../../modules/project-profile` | Compose blueprints into a deployable project profile |
-| Project | `../../modules/project` | Create a project from a project profile |
-
-For example, if you only need SQL Analytics you can invoke the domain module, enable just the relevant blueprints, and create a single project profile — no need to deploy the full quick-setup.
-
-## Known Issues
-
-### Policy-grant error on subsequent `terraform apply`
-
-The `awscc_datazone_policy_grant` resource has a known issue where updating a policy grant that shares the same domain unit and principal as an existing grant will successfully replace the policy content but then return an `AlreadyExists` error. One policy grant is used to grant access to multiple project profiles. We are actively working with the service team to resolve this behavior.
-
-**Workaround**: Remove any existing CREATE\_PROJECT\_FROM\_PROJECT\_PROFILE policy grants that share the same domain unit and principal before running the `policy-grant/create_project` module. You can do this via the AWS Console or CLI:
-
-```bash
-aws datazone delete-policy-grant \
-  --domain-identifier <domain-id> \
-  --entity-type DOMAIN_UNIT \
-  --entity-identifier <domain-unit-id> \
-  --policy-type CREATE_PROJECT_FROM_PROJECT_PROFILE \
-  --principal <principal>
-```
-
-Then re-run `terraform apply` to recreate the grants cleanly.
 
 ## Requirements
 
@@ -94,12 +42,14 @@ Then re-run `terraform apply` to recreate the grants cleanly.
 | Name | Version |
 |------|---------|
 | <a name="provider_aws"></a> [aws](#provider\_aws) | >= 6.46.0 |
+| <a name="provider_aws.associated"></a> [aws.associated](#provider\_aws.associated) | >= 6.46.0 |
 
 ## Modules
 
 | Name | Source | Version |
 |------|--------|---------|
-| <a name="module_cross_account"></a> [cross\_account](#module\_cross\_account) | ../../modules/cross-account | n/a |
+| <a name="module_cross_account_child"></a> [cross\_account\_child](#module\_cross\_account\_child) | ../../modules/cross-account-child | n/a |
+| <a name="module_cross_account_domain"></a> [cross\_account\_domain](#module\_cross\_account\_domain) | ../../modules/cross-account-domain | n/a |
 | <a name="module_domain"></a> [domain](#module\_domain) | ../.. | n/a |
 
 ## Resources
@@ -107,6 +57,7 @@ Then re-run `terraform apply` to recreate the grants cleanly.
 | Name | Type |
 |------|------|
 | [aws_caller_identity.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
+| [aws_caller_identity.destination](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/caller_identity) | data source |
 | [aws_region.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/region) | data source |
 | [aws_subnets.default](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/subnets) | data source |
 | [aws_vpc.default](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/vpc) | data source |
@@ -133,10 +84,10 @@ Then re-run `terraform apply` to recreate the grants cleanly.
 | Name | Description |
 |------|-------------|
 | <a name="output_account_id"></a> [account\_id](#output\_account\_id) | Source AWS account ID where the domain is created |
-| <a name="output_cross_account_destination_account_id"></a> [cross\_account\_destination\_account\_id](#output\_cross\_account\_destination\_account\_id) | AWS account ID that received the domain share (destination) |
-| <a name="output_cross_account_manage_access_role_arn"></a> [cross\_account\_manage\_access\_role\_arn](#output\_cross\_account\_manage\_access\_role\_arn) | ARN of the ManageAccess role bootstrapped in the destination account |
-| <a name="output_cross_account_provisioning_role_arn"></a> [cross\_account\_provisioning\_role\_arn](#output\_cross\_account\_provisioning\_role\_arn) | ARN of the Provisioning role bootstrapped in the destination account |
-| <a name="output_cross_account_resource_share_arn"></a> [cross\_account\_resource\_share\_arn](#output\_cross\_account\_resource\_share\_arn) | ARN of the RAM resource share created in the source account |
+| <a name="output_cross_account_destination_account_id"></a> [cross\_account\_destination\_account\_id](#output\_cross\_account\_destination\_account\_id) | AWS account ID the domain is shared with (destination) |
+| <a name="output_cross_account_manage_access_role_arn"></a> [cross\_account\_manage\_access\_role\_arn](#output\_cross\_account\_manage\_access\_role\_arn) | ARN of the ManageAccess role created in the destination account |
+| <a name="output_cross_account_provisioning_role_arn"></a> [cross\_account\_provisioning\_role\_arn](#output\_cross\_account\_provisioning\_role\_arn) | ARN of the Provisioning role created in the destination account |
+| <a name="output_cross_account_resource_share_arn"></a> [cross\_account\_resource\_share\_arn](#output\_cross\_account\_resource\_share\_arn) | ARN of the RAM share created in the source account |
 | <a name="output_domain_arn"></a> [domain\_arn](#output\_domain\_arn) | ARN of the created SageMaker Unified Studio domain |
 | <a name="output_domain_execution_role_arn"></a> [domain\_execution\_role\_arn](#output\_domain\_execution\_role\_arn) | ARN of the domain execution role |
 | <a name="output_domain_id"></a> [domain\_id](#output\_domain\_id) | ID of the created SageMaker Unified Studio domain |

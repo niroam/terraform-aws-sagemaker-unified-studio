@@ -15,7 +15,6 @@ enable_account_b = true
 enable_account_c = false
 
 # --- Account IDs ---
-account_a_id = "111111111111"
 account_b_id = "222222222222"
 # account_c_id = "333333333333"
 

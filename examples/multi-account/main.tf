@@ -131,7 +131,7 @@ data "aws_subnets" "account_a_private" {
 
 module "vpc_account_b" {
   count  = var.enable_account_b ? 1 : 0
-  source = "./modules/vpc"
+  source = "./modules/multi-account-vpc-example"
   providers = {
     aws = aws.account_b
   }
@@ -142,7 +142,7 @@ module "vpc_account_b" {
 
 module "vpc_account_c" {
   count  = var.enable_account_c ? 1 : 0
-  source = "./modules/vpc"
+  source = "./modules/multi-account-vpc-example"
   providers = {
     aws = aws.account_c
   }
@@ -231,21 +231,47 @@ resource "aws_s3_bucket_public_access_block" "account_b" {
 }
 
 #####################################################################################
-# Phase 2: Account B — Producer (gated by enable_account_b)
+# Share the domain with the child accounts (runs once, in Account A)
 #####################################################################################
 
-# Account B: share the domain via RAM, accept the share (unless in the same AWS
-# Organization) and bootstrap the Provisioning / ManageAccess roles with trust to Account A.
-module "cross_account_b" {
-  count  = var.enable_account_b ? 1 : 0
-  source = "../../modules/cross-account"
+module "cross_account_domain" {
+  count  = length(local.child_account_ids) > 0 ? 1 : 0
+  source = "../../modules/cross-account-domain"
   providers = {
-    aws.source      = aws.account_a
-    aws.destination = aws.account_b
+    aws = aws.account_a
   }
 
   domain_id           = module.domain.domain_id
+  child_account_ids   = local.child_account_ids
   using_organizations = var.using_organizations
+  tags                = var.tags
+}
+
+locals {
+  child_account_ids = concat(
+    var.enable_account_b ? [var.account_b_id] : [],
+    var.enable_account_c ? [var.account_c_id] : [],
+  )
+}
+
+#####################################################################################
+# Phase 2: Account B — Producer (gated by enable_account_b)
+#####################################################################################
+
+# Account B: accept the share (unless in the same AWS Organization), create the
+# Provisioning / ManageAccess roles that trust Account A, and wait for the share.
+module "cross_account_child_b" {
+  count  = var.enable_account_b ? 1 : 0
+  source = "../../modules/cross-account-child"
+  providers = {
+    aws = aws.account_b
+  }
+
+  domain_id           = module.domain.domain_id
+  domain_account_id   = module.cross_account_domain[0].domain_account_id
+  resource_share_arn  = module.cross_account_domain[0].resource_share_arn
+  using_organizations = var.using_organizations
+  tags                = var.tags
 }
 
 # Configure blueprints in Account B (including Tooling — required for ON_CREATE blueprints)
@@ -275,19 +301,18 @@ module "tooling_blueprint_account_b" {
   providers = {
     aws   = aws.account_b
     awscc = awscc.account_b
-    time  = time
   }
 
   # From the cross-account module, so the lookups wait until the domain is shared here
-  domain_id      = module.cross_account_b[0].domain_id
+  domain_id      = module.cross_account_child_b[0].domain_id
   blueprint_name = "Tooling"
 
   regional_parameters = local.account_b_regional_params
 
   global_parameters = {}
 
-  manage_access_role_arn = module.cross_account_b[0].manage_access_role_arn
-  provisioning_role_arn  = module.cross_account_b[0].provisioning_role_arn
+  manage_access_role_arn = module.cross_account_child_b[0].manage_access_role_arn
+  provisioning_role_arn  = module.cross_account_child_b[0].provisioning_role_arn
 
   tags = var.tags
 
@@ -299,17 +324,16 @@ module "blueprints_account_b" {
   providers = {
     aws   = aws.account_b
     awscc = awscc.account_b
-    time  = time
   }
 
   # From the cross-account module, so the lookups wait until the domain is shared here
-  domain_id      = module.cross_account_b[0].domain_id
+  domain_id      = module.cross_account_child_b[0].domain_id
   blueprint_name = each.value.blueprint_name
 
   regional_parameters = local.account_b_regional_params
 
-  manage_access_role_arn = module.cross_account_b[0].manage_access_role_arn
-  provisioning_role_arn  = module.cross_account_b[0].provisioning_role_arn
+  manage_access_role_arn = module.cross_account_child_b[0].manage_access_role_arn
+  provisioning_role_arn  = module.cross_account_child_b[0].provisioning_role_arn
 
   tags = var.tags
 
@@ -351,18 +375,20 @@ module "producer_profile" {
 # Phase 3: Account C — Consumer (gated by enable_account_c)
 #####################################################################################
 
-# Account C: share the domain via RAM, accept the share (unless in the same AWS
-# Organization) and bootstrap the Provisioning / ManageAccess roles with trust to Account A.
-module "cross_account_c" {
+# Account C: accept the share (unless in the same AWS Organization), create the
+# Provisioning / ManageAccess roles that trust Account A, and wait for the share.
+module "cross_account_child_c" {
   count  = var.enable_account_c ? 1 : 0
-  source = "../../modules/cross-account"
+  source = "../../modules/cross-account-child"
   providers = {
-    aws.source      = aws.account_a
-    aws.destination = aws.account_c
+    aws = aws.account_c
   }
 
   domain_id           = module.domain.domain_id
+  domain_account_id   = module.cross_account_domain[0].domain_account_id
+  resource_share_arn  = module.cross_account_domain[0].resource_share_arn
   using_organizations = var.using_organizations
+  tags                = var.tags
 }
 
 resource "aws_s3_bucket" "account_c" {
@@ -435,19 +461,18 @@ module "tooling_blueprint_account_c" {
   providers = {
     aws   = aws.account_c
     awscc = awscc.account_c
-    time  = time
   }
 
   # From the cross-account module, so the lookups wait until the domain is shared here
-  domain_id      = module.cross_account_c[0].domain_id
+  domain_id      = module.cross_account_child_c[0].domain_id
   blueprint_name = "Tooling"
 
   regional_parameters = local.account_c_regional_params
 
   global_parameters = {}
 
-  manage_access_role_arn = module.cross_account_c[0].manage_access_role_arn
-  provisioning_role_arn  = module.cross_account_c[0].provisioning_role_arn
+  manage_access_role_arn = module.cross_account_child_c[0].manage_access_role_arn
+  provisioning_role_arn  = module.cross_account_child_c[0].provisioning_role_arn
 
   tags = var.tags
 
@@ -459,17 +484,16 @@ module "blueprints_account_c" {
   providers = {
     aws   = aws.account_c
     awscc = awscc.account_c
-    time  = time
   }
 
   # From the cross-account module, so the lookups wait until the domain is shared here
-  domain_id      = module.cross_account_c[0].domain_id
+  domain_id      = module.cross_account_child_c[0].domain_id
   blueprint_name = each.value.blueprint_name
 
   regional_parameters = local.account_c_regional_params
 
-  manage_access_role_arn = module.cross_account_c[0].manage_access_role_arn
-  provisioning_role_arn  = module.cross_account_c[0].provisioning_role_arn
+  manage_access_role_arn = module.cross_account_child_c[0].manage_access_role_arn
+  provisioning_role_arn  = module.cross_account_child_c[0].provisioning_role_arn
 
   tags = var.tags
 

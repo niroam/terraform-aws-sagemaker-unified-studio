@@ -1,44 +1,62 @@
 <!-- BEGIN_TF_DOCS -->
 # Multi-Account SageMaker Unified Studio Deployment
 
-This example demonstrates deploying SageMaker Unified Studio across three AWS accounts:
+This example runs one SageMaker Unified Studio domain across three AWS accounts:
 
-- **Account A (Domain)** — Hosts the SMUS domain, Tooling blueprint, project profiles, and projects
-- **Account B (Producer)** — Delegated account with Athena/Glue, EMR, Airflow, and Redshift capabilities
-- **Account C (Consumer)** — Delegated account with Athena/Glue, Airflow, and SageMaker ML capabilities
+- **Account A (Governance)**: holds the domain, the project profiles and the projects
+- **Account B (Producer)**: project environments for data engineering (Tooling and DataLake: Glue, Athena)
+- **Account C (Consumer)**: project environments for analytics (Tooling and DataLake: Glue, Athena)
 
-## Prerequisites
+People work in projects in Account A. Their environments are built in Account B or C.
 
-1. Three AWS accounts with cross-account IAM roles (`TerraformDeployRole`) that allow the deployment principal to assume roles
-2. VPCs and subnets configured in each account
-3. S3 buckets in Accounts B and C for blueprint storage
-4. AWS IAM Identity Center configured (if using SSO)
+## How it fits together
 
-## Architecture
+| Step | Runs as | Module |
+|---|---|---|
+| 1. Create the domain | Account A | root module (`../..`) |
+| 2. Share the domain with B and C | Account A, once | [`cross-account-domain`](../../modules/cross-account-domain) |
+| 3. Accept the share, create the IAM roles, wait for the share | Each child, once | [`cross-account-child`](../../modules/cross-account-child) |
+| 4. Create a VPC and an S3 bucket | Each child | local folder `modules/multi-account-vpc-example` |
+| 5. Turn on the Tooling and DataLake blueprints | Each child | [`blueprint`](../../modules/blueprint) |
+| 6. Create a project profile per child, with `account_id` on each line | Account A | [`project-profile`](../../modules/project-profile) |
+| 7. Create a project from each profile, and add members | Account A | [`project`](../../modules/project), [`project-membership`](../../modules/project-membership) |
+
+Use `enable_account_b` and `enable_account_c` to build it step by step, for example A and B first.
+
+## Before you start
+
+1. Three AWS accounts in the same region, each with an AWS CLI profile. Put the profile names and account IDs in `terraform.tfvars` (see `terraform.tfvars.example`).
+2. **Account A** needs an existing VPC tagged `Name = SageMakerUnifiedStudioVPC`, with private subnets tagged `Name = SageMakerUnifiedStudioPrivateSubnet*`. The console quick setup creates these.
+3. With `enable_sso = true` (the default), Account A needs IAM Identity Center turned on.
+4. Set `using_organizations = true` only if all three accounts are in one AWS Organization with RAM sharing turned on.
+5. Accounts B and C each need room for one more VPC. The default limit is 5 per region.
+
+## What it creates
 
 ```
-Account A (Domain)
-├── SMUS Domain (V2)
-├── Tooling Blueprint
-├── Domain IAM Roles (Execution, Service, QueryExecution)
-├── S3 Bucket (domain storage)
-├── Model Governance Project
-├── Producer Project Profile → references Account B blueprints
-├── Consumer Project Profile → references Account C blueprints
-├── Producer Project
-└── Consumer Project
+Account A (Governance)
+├── Domain (V2), Tooling blueprint, domain IAM roles, S3 bucket
+├── Model governance project
+├── RAM share of the domain, shared with B and C
+├── Producer project profile → environments in Account B
+├── Consumer project profile → environments in Account C
+├── Producer project
+└── Consumer project
 
-Account B (Producer)
-├── VPC (examples/multi-account/modules/vpc)
-├── Bootstrap IAM Roles (Provisioning, ManageAccess) — trust Account A
-└── Blueprints: DataLake, LakehouseCatalog, RedshiftServerless,
-    EmrServerless, EmrOnEc2, Workflows
-
-Account C (Consumer)
-├── VPC (examples/multi-account/modules/vpc)
-├── Bootstrap IAM Roles (Provisioning, ManageAccess) — trust Account A
-└── Blueprints: DataLake, LakehouseCatalog, Workflows, MLExperiments
+Account B (Producer)  and  Account C (Consumer), each:
+├── VPC (modules/multi-account-vpc-example), with a NAT gateway
+├── S3 bucket for project data
+├── Provisioning and ManageAccess IAM roles, trusting Account A
+└── Blueprints: Tooling, DataLake
 ```
+
+## Things to know
+
+- **The VPC folder is part of the example only.** `modules/multi-account-vpc-example` builds a VPC like the console's, so the example can start from empty child accounts. In a real deployment, pass in the VPCs you already have.
+- **Cost:** each child VPC has a NAT gateway, which costs money while it exists.
+- **Project creation:** the example lets all domain users create projects from both profiles (`all_users = true`).
+- **The default security group** of each new VPC has all its rules removed.
+- `docs/data-mesh-workflows.md` explains in plain words how data moves between the producer and consumer accounts.
 
 ## Requirements
 
@@ -68,8 +86,9 @@ Account C (Consumer)
 | <a name="module_consumer_membership"></a> [consumer\_membership](#module\_consumer\_membership) | ../../modules/project-membership | n/a |
 | <a name="module_consumer_profile"></a> [consumer\_profile](#module\_consumer\_profile) | ../../modules/project-profile | n/a |
 | <a name="module_consumer_project"></a> [consumer\_project](#module\_consumer\_project) | ../../modules/project | n/a |
-| <a name="module_cross_account_b"></a> [cross\_account\_b](#module\_cross\_account\_b) | ../../modules/cross-account | n/a |
-| <a name="module_cross_account_c"></a> [cross\_account\_c](#module\_cross\_account\_c) | ../../modules/cross-account | n/a |
+| <a name="module_cross_account_child_b"></a> [cross\_account\_child\_b](#module\_cross\_account\_child\_b) | ../../modules/cross-account-child | n/a |
+| <a name="module_cross_account_child_c"></a> [cross\_account\_child\_c](#module\_cross\_account\_child\_c) | ../../modules/cross-account-child | n/a |
+| <a name="module_cross_account_domain"></a> [cross\_account\_domain](#module\_cross\_account\_domain) | ../../modules/cross-account-domain | n/a |
 | <a name="module_domain"></a> [domain](#module\_domain) | ../.. | n/a |
 | <a name="module_producer_membership"></a> [producer\_membership](#module\_producer\_membership) | ../../modules/project-membership | n/a |
 | <a name="module_producer_profile"></a> [producer\_profile](#module\_producer\_profile) | ../../modules/project-profile | n/a |
@@ -77,8 +96,8 @@ Account C (Consumer)
 | <a name="module_project_grants"></a> [project\_grants](#module\_project\_grants) | ../../modules/policy-grant-create-project | n/a |
 | <a name="module_tooling_blueprint_account_b"></a> [tooling\_blueprint\_account\_b](#module\_tooling\_blueprint\_account\_b) | ../../modules/blueprint | n/a |
 | <a name="module_tooling_blueprint_account_c"></a> [tooling\_blueprint\_account\_c](#module\_tooling\_blueprint\_account\_c) | ../../modules/blueprint | n/a |
-| <a name="module_vpc_account_b"></a> [vpc\_account\_b](#module\_vpc\_account\_b) | ./modules/vpc | n/a |
-| <a name="module_vpc_account_c"></a> [vpc\_account\_c](#module\_vpc\_account\_c) | ./modules/vpc | n/a |
+| <a name="module_vpc_account_b"></a> [vpc\_account\_b](#module\_vpc\_account\_b) | ./modules/multi-account-vpc-example | n/a |
+| <a name="module_vpc_account_c"></a> [vpc\_account\_c](#module\_vpc\_account\_c) | ./modules/multi-account-vpc-example | n/a |
 
 ## Resources
 
@@ -102,7 +121,6 @@ Account C (Consumer)
 
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|:--------:|
-| <a name="input_account_a_id"></a> [account\_a\_id](#input\_account\_a\_id) | AWS Account ID for the domain account (Account A) | `string` | n/a | yes |
 | <a name="input_aws_profile_account_a"></a> [aws\_profile\_account\_a](#input\_aws\_profile\_account\_a) | AWS CLI profile name for Account A (domain account) | `string` | n/a | yes |
 | <a name="input_account_b_id"></a> [account\_b\_id](#input\_account\_b\_id) | AWS Account ID for the producer account (Account B). Required when enable\_account\_b = true. | `string` | `""` | no |
 | <a name="input_account_c_id"></a> [account\_c\_id](#input\_account\_c\_id) | AWS Account ID for the consumer account (Account C). Required when enable\_account\_c = true. | `string` | `""` | no |

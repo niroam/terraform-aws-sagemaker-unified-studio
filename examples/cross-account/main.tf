@@ -1,15 +1,11 @@
 #####################################################################################
-# SageMaker Unified Studio Quick-Setup Example
+# SageMaker Unified Studio Cross-Account Example
 #
-# Demonstrates the modular architecture:
-#   1. Root domain module — creates domain, Tooling blueprint, IAM roles, S3 bucket,
-#      model governance resources
-#   2. Blueprint module (singular) — invoked per blueprint (LakehouseCatalog,
-#      MLExperiments, RedshiftServerless)
-#   3. Project profile module (singular) — composes blueprints into a deployable profile
-#   4. Project module — creates a project from the profile
-#
-# Equivalent to the AWS console quick-setup experience.
+# The smallest setup that shares a domain with one other AWS account:
+#   1. Root domain module                 — creates the domain (source account)
+#   2. modules/cross-account-domain       — shares it with the other account (source)
+#   3. modules/cross-account-child        — accepts the share and creates the IAM roles
+#                                           blueprints need (destination account)
 #####################################################################################
 
 #####################################################################################
@@ -124,19 +120,36 @@ module "domain" {
 }
 
 #####################################################################################
-# 2. Cross-Account Module
-#    Shares the domain with the destination account via RAM and bootstraps
-#    the destination account with the IAM roles needed for blueprints.
+# 2. Share the domain with the destination account (runs as the source account)
 #####################################################################################
 
-module "cross_account" {
-  source = "../../modules/cross-account"
+data "aws_caller_identity" "destination" {
+  provider = aws.associated
+}
+
+module "cross_account_domain" {
+  source = "../../modules/cross-account-domain"
+
+  domain_id           = module.domain.domain_id
+  child_account_ids   = [data.aws_caller_identity.destination.account_id]
+  using_organizations = var.using_organizations
+}
+
+#####################################################################################
+# 3. Prepare the destination account (runs as the destination account)
+#    Accepts the share (unless in the same AWS Organization), creates the
+#    Provisioning and ManageAccess roles, and waits for the share to arrive.
+#####################################################################################
+
+module "cross_account_child" {
+  source = "../../modules/cross-account-child"
 
   providers = {
-    aws.source      = aws
-    aws.destination = aws.associated
+    aws = aws.associated
   }
 
   domain_id           = module.domain.domain_id
+  domain_account_id   = module.cross_account_domain.domain_account_id
+  resource_share_arn  = module.cross_account_domain.resource_share_arn
   using_organizations = var.using_organizations
 }

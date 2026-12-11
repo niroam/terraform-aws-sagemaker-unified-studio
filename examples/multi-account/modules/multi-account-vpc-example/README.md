@@ -1,5 +1,5 @@
 <!-- BEGIN_TF_DOCS -->
-# SageMaker Unified Studio VPC Module
+# Multi-Account Example: VPC
 
 This module belongs to the `multi-account` example. It creates a VPC that matches the one the SageMaker Unified Studio console wizard builds, so the example can start from child accounts that have no VPC yet.
 
@@ -20,7 +20,7 @@ All resources are tagged `CreatedForUseWithSageMakerUnifiedStudio = true` and `f
 
 ```hcl
 module "vpc" {
-  source = "./modules/vpc"
+  source = "./modules/multi-account-vpc-example"
 
   name_prefix          = "SageMakerUnifiedStudio"
   private_subnet_count = 3
@@ -41,7 +41,7 @@ Run the module once per account by giving each call that account's AWS provider:
 
 ```hcl
 module "vpc_child" {
-  source    = "./modules/vpc"
+  source    = "./modules/multi-account-vpc-example"
   providers = { aws = aws.child_account }
 }
 ```
@@ -67,6 +67,7 @@ No modules.
 
 | Name | Type |
 |------|------|
+| [aws_default_security_group.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/default_security_group) | resource |
 | [aws_eip.nat](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/eip) | resource |
 | [aws_internet_gateway.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/internet_gateway) | resource |
 | [aws_nat_gateway.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/nat_gateway) | resource |

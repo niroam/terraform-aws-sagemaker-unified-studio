@@ -36,12 +36,12 @@ output "account_c_vpc_id" {
 
 output "account_b_provisioning_role_arn" {
   description = "Provisioning role ARN in Account B"
-  value       = var.enable_account_b ? module.cross_account_b[0].provisioning_role_arn : null
+  value       = var.enable_account_b ? module.cross_account_child_b[0].provisioning_role_arn : null
 }
 
 output "account_b_manage_access_role_arn" {
   description = "ManageAccess role ARN in Account B"
-  value       = var.enable_account_b ? module.cross_account_b[0].manage_access_role_arn : null
+  value       = var.enable_account_b ? module.cross_account_child_b[0].manage_access_role_arn : null
 }
 
 output "account_b_blueprint_ids" {
@@ -63,12 +63,12 @@ output "producer_project_id" {
 
 output "account_c_provisioning_role_arn" {
   description = "Provisioning role ARN in Account C"
-  value       = var.enable_account_c ? module.cross_account_c[0].provisioning_role_arn : null
+  value       = var.enable_account_c ? module.cross_account_child_c[0].provisioning_role_arn : null
 }
 
 output "account_c_manage_access_role_arn" {
   description = "ManageAccess role ARN in Account C"
-  value       = var.enable_account_c ? module.cross_account_c[0].manage_access_role_arn : null
+  value       = var.enable_account_c ? module.cross_account_child_c[0].manage_access_role_arn : null
 }
 
 output "account_c_blueprint_ids" {

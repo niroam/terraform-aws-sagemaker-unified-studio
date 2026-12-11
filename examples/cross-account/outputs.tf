@@ -66,23 +66,23 @@ output "provisioning_role_arn" {
 #####################################################################################
 
 output "cross_account_resource_share_arn" {
-  description = "ARN of the RAM resource share created in the source account"
-  value       = module.cross_account.resource_share_arn
+  description = "ARN of the RAM share created in the source account"
+  value       = module.cross_account_domain.resource_share_arn
 }
 
 output "cross_account_destination_account_id" {
-  description = "AWS account ID that received the domain share (destination)"
-  value       = module.cross_account.destination_account_id
+  description = "AWS account ID the domain is shared with (destination)"
+  value       = data.aws_caller_identity.destination.account_id
 }
 
 output "cross_account_manage_access_role_arn" {
-  description = "ARN of the ManageAccess role bootstrapped in the destination account"
-  value       = module.cross_account.manage_access_role_arn
+  description = "ARN of the ManageAccess role created in the destination account"
+  value       = module.cross_account_child.manage_access_role_arn
 }
 
 output "cross_account_provisioning_role_arn" {
-  description = "ARN of the Provisioning role bootstrapped in the destination account"
-  value       = module.cross_account.provisioning_role_arn
+  description = "ARN of the Provisioning role created in the destination account"
+  value       = module.cross_account_child.provisioning_role_arn
 }
 
 #####################################################################################
